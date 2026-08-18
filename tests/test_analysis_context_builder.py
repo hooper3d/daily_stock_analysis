@@ -544,13 +544,39 @@ def test_cn_data_quality_scores_fundamental_coverage_freshness_and_dimensions() 
     assert pack.data_quality.block_scores["fundamentals"] == 67
     assert pack.data_quality.overall_score == 84
     assert pack.data_quality.metadata == {
-        "scoring_version": "2.0-cn",
+        "scoring_version": "2.1-cn",
         "dimension_scores": {
             "market": 100,
             "fundamentals": 67,
             "information": 100,
         },
+        "integrity": {
+            "score": 100,
+            "segment": "main_board",
+            "issues": [],
+        },
     }
+
+
+def test_cn_data_quality_integrates_cross_layer_correctness_failures() -> None:
+    pack = AnalysisContextBuilder.build(
+        _artifacts(
+            realtime_quote={"price": 100.0, "change_pct": 2.0, "source": "tencent"},
+            enhanced_context={
+                "today": {"close": 80.0, "data_source": "realtime:tencent"},
+            },
+            trend_result=_FakeTrend({"current_price": 75.0, "ma5": -1.0}),
+        )
+    )
+
+    integrity = pack.data_quality.metadata["integrity"]
+    assert integrity["score"] < 100
+    assert "realtime_overlay_price_mismatch" in integrity["issues"]
+    assert "technical_current_price_mismatch" in integrity["issues"]
+    assert "technical_indicator_invalid" in integrity["issues"]
+    assert pack.data_quality.block_scores["daily_bars"] < 100
+    assert pack.data_quality.block_scores["technical"] < 100
+    assert pack.data_quality.overall_score < 100
 
 
 def test_cn_data_quality_core_market_failure_caps_score() -> None:

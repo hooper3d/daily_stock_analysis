@@ -57,7 +57,11 @@ from api.v1.schemas.run_flow import RunFlowSnapshot
 from data_provider.base import canonical_stock_code, normalize_stock_code
 from src.data.stock_index_loader import resolve_index_stock_code
 from src.config import Config
-from src.llm.backend_registry import LITELLM_BACKEND_ID, resolve_generation_backend_id
+from src.llm.backend_registry import (
+    CODEX_CLI_BACKEND_ID,
+    LITELLM_BACKEND_ID,
+    resolve_generation_backend_id,
+)
 from src.core.market_review_lock import (
     MarketReviewExecutionLock as _MarketReviewExecutionLock,
     market_review_lock_path,
@@ -118,6 +122,8 @@ def _get_task_model_name(config: Config) -> str:
     backend_id = resolve_generation_backend_id(config)
     if backend_id == LITELLM_BACKEND_ID:
         return str(getattr(config, "litellm_model", None) or LITELLM_BACKEND_ID)
+    if backend_id == CODEX_CLI_BACKEND_ID:
+        return str(getattr(config, "codex_cli_model", None) or CODEX_CLI_BACKEND_ID)
     return backend_id
 
 

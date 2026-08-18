@@ -3672,6 +3672,20 @@ class AnalysisApiContractTestCase(unittest.TestCase):
         self.assertEqual(response.tasks[0].skills, ["growth_quality"])
         self.assertEqual(response.tasks[0].model_name, "codex_cli")
 
+    def test_task_model_name_uses_exact_codex_model_override(self) -> None:
+        if analysis_endpoint_module is None:
+            self.skipTest("analysis endpoint helpers unavailable in this environment")
+
+        config = SimpleNamespace(
+            generation_backend="codex_cli",
+            codex_cli_model="gpt-5.6-terra",
+        )
+
+        self.assertEqual(
+            analysis_endpoint_module._get_task_model_name(config),
+            "gpt-5.6-terra",
+        )
+
 
 class BatchTaskQueueContractTestCase(unittest.TestCase):
     def setUp(self) -> None:

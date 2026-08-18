@@ -202,6 +202,7 @@ class ConfigEnvCompatibilityTestCase(unittest.TestCase):
                 "GENERATION_BACKEND_MAX_OUTPUT_BYTES": "1048576",
                 "GENERATION_BACKEND_MAX_CONCURRENCY": "2",
                 "LOCAL_CLI_BACKEND_MAX_CONCURRENCY": "1",
+                "CODEX_CLI_MODEL": " gpt-5.6-luna ",
                 "AGENT_GENERATION_BACKEND": " codex_cli ",
             },
             clear=True,
@@ -214,6 +215,7 @@ class ConfigEnvCompatibilityTestCase(unittest.TestCase):
         self.assertEqual(config.generation_backend_max_output_bytes, 1048576)
         self.assertEqual(config.generation_backend_max_concurrency, 2)
         self.assertEqual(config.local_cli_backend_max_concurrency, 1)
+        self.assertEqual(config.codex_cli_model, "gpt-5.6-luna")
         self.assertEqual(config.agent_generation_backend, "codex_cli")
 
     @patch("src.config.setup_env")

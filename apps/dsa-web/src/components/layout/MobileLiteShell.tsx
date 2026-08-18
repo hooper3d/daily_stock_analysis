@@ -41,8 +41,8 @@ export const MobileLiteShell: React.FC<MobileLiteShellProps> = ({ children }) =>
           <div className="flex items-center gap-1">
             <ThemeToggle
               iconOnly
+              directToggle
               triggerClassName="inline-flex h-9 w-9 items-center justify-center rounded-md text-secondary-text transition-colors hover:bg-hover hover:text-foreground"
-              triggerActiveClassName="bg-hover text-foreground"
             />
             {authEnabled ? (
               <button

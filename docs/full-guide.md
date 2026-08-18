@@ -238,6 +238,7 @@ daily_stock_analysis/
 | 变量名 | 说明 | 默认值 | 必填 |
 |--------|------|--------|:----:|
 | `GENERATION_BACKEND` | 普通分析生成后端；支持 `litellm` 或显式 opt-in 的 `codex_cli` / `claude_code_cli` / `opencode_cli`（experimental/limited） | `litellm` | 否 |
+| `CODEX_CLI_MODEL` | `GENERATION_BACKEND=codex_cli` 时固定 Codex 模型，并将精确模型 ID 记录到任务和报告；例如 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna` | 空 | 否 |
 | `OPENCODE_CLI_MODEL` | `GENERATION_BACKEND=opencode_cli` 时可选传给 OpenCode `--model` 的模型覆盖；留空则使用本机 OpenCode 默认模型，认证和模型可用性由本机 OpenCode 配置负责 | 空 | 否 |
 | `GENERATION_FALLBACK_BACKEND` | backend 级 fallback；未配置默认 `litellm`，空值禁用，self fallback 解析为 no-op | `litellm` | 否 |
 | `GENERATION_BACKEND_TIMEOUT_SECONDS` | 单次 generation backend 调用超时秒数，主要用于本地 CLI backend；范围 `1-3600` | `300` | 否 |
@@ -475,7 +476,7 @@ daily_stock_analysis/
 >   - `AnalysisReport.details.concept_rankings` = 结构化报告详情中的概念/题材涨跌榜（用于前端关联板块信号匹配，以及通知表格按类型区分行业/概念）。
 > - 板块涨跌榜使用数据源顺序：与全局 priority 一致。
 > - 超时控制为 `best-effort` 软超时：阶段会按预算快速降级继续执行，但不保证硬中断底层三方调用。
-> - `FUNDAMENTAL_STAGE_TIMEOUT_SECONDS=8.0` 表示新增基本面阶段的目标预算，不是严格硬 SLA；Windows、Docker 或免费数据源被限流时可继续调高到 `12-15s`。
+> - `FUNDAMENTAL_STAGE_TIMEOUT_SECONDS=8.0` 表示基本面阶段的目标预算。Linux/Docker 会把单次数据源调用放入可终止的隔离进程，超时后回收进程与并发槽；Windows 因无 `fork` 使用受限后台线程兜底，第三方调用不响应时仍可能晚于预算退出。免费数据源被限流时可调高到 `12-15s`。
 > - 若要硬 SLA，请在后续版本升级为子进程隔离执行并在超时后强制终止。
 
 ### 其他配置
@@ -947,9 +948,11 @@ P4 新增 `report.details.analysis_context_pack_overview`，历史详情和 comp
 
 P5 在不修改 `PACK_VERSION = "1.0"`、不新增数据源和不改变报告 JSON schema 的前提下，给 `AnalysisContextPack` 增加轻量数据质量评分与模型可读的数据限制区块。`ContextFieldStatus` 新增 `fetch_failed`，只表示字段或数据块本次抓取明确失败；首版仅把 `fundamental_context.status == "failed"` 映射为 `fetch_failed`，空新闻、未配置搜索、无实时 quote 或 chip 缺失仍按既有 `missing` / `not_supported` 处理。
 
-`DataQuality` 现在包含 `overall_score`、`level`、`block_scores`、`limitations`，并保留旧 `warnings` / `metadata`。评分固定覆盖 `quote`、`daily_bars`、`technical`、`news`、`fundamentals`、`chip` 六块，不因辅助块缺失重归一化；A 股 `2.0-cn` 口径提高基本面权重，并按估值、成长、财报、股东、资金、解禁、龙虎榜和板块八项 coverage、财报时效及巨潮官方公告计算基本面分。行情核心块缺失会把总分限制在 69，基本面低于 70 会把总分限制在 84。核心块降级仍会在 Prompt 的“数据限制”区块中要求模型不要输出高置信度，辅助块缺失只限制对应分析段落，不应被解释为利好或利空。该 Prompt 区块由 `format_analysis_context_pack_prompt_section()` 统一生成，普通分析、single Agent 和 multi-agent 沿用同一低敏 summary，不暴露 raw payload、新闻正文、趋势原始值、secret、token 或 webhook。
+`DataQuality` 现在包含 `overall_score`、`level`、`block_scores`、`limitations`，并保留旧 `warnings` / `metadata`。评分固定覆盖 `quote`、`daily_bars`、`technical`、`news`、`fundamentals`、`chip` 六块，不因辅助块缺失重归一化；A 股 `2.1-cn` 口径提高基本面权重，并按估值、成长、财报、股东、资金、解禁、龙虎榜和板块八项 coverage、财报时效及巨潮官方公告计算基本面分，同时核验行情、日线 OHLC/日期顺序、盘中叠加价与技术层价格的一致性。行情核心块缺失会把总分限制在 69，基本面低于 70 会把总分限制在 84。核心块降级仍会在 Prompt 的“数据限制”区块中要求模型不要输出高置信度，辅助块缺失只限制对应分析段落，不应被解释为利好或利空。该 Prompt 区块由 `format_analysis_context_pack_prompt_section()` 统一生成，普通分析、single Agent 和 multi-agent 沿用同一低敏 summary，不暴露 raw payload、新闻正文、趋势原始值、secret、token 或 webhook。
 
-历史详情、同步分析响应和 completed 任务状态继续只通过 `report.details.analysis_context_pack_overview` 暴露低敏字段；P5 只在该 overview 下新增 `data_quality`。A 股新版额外返回 `scoring_version`、行情技术 / 基本面 / 资讯公告三项 `dimension_scores` 和基本面八项低敏 coverage 状态，不重复公开 `warnings` 或原始财务载荷。Web 将该分数展示为“输入可用度”，用于描述进入本次分析的数据块完整性、时效与降级情况，不代表事实正确率；技术详情仍默认折叠并展示限制说明和 `fetch_failed` 状态，`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`。
+历史详情、同步分析响应和 completed 任务状态继续只通过 `report.details.analysis_context_pack_overview` 暴露低敏字段；P5 只在该 overview 下新增 `data_quality`。A 股新版额外返回 `scoring_version`、行情技术 / 基本面 / 资讯公告三项 `dimension_scores` 和基本面八项低敏 coverage 状态，不重复公开 `warnings`、内部 integrity 明细或原始财务载荷。折叠头部新增质量分/等级；Web 将该分数展示为“输入可用度”，用于描述进入本次分析的数据块完整性、时效、降级和有限的内部一致性；它不是多数据源外部真值认证，也不代表报告中所有自由文本事实均正确。技术详情仍默认折叠并展示限制说明和 `fetch_failed` 状态，`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`。
+
+个股报告保存前会执行结构化 grounding：当前价、MA5/10/20 等事实字段以本次输入快照为准；明显偏离当前价的买点、止损或目标价会替换为不可用提示并把报告置信度降为低。低敏校验摘要保存在 `dashboard.data_grounding`，包含状态、修正/隐藏字段以及本次输入的当前价、涨跌幅、PE/PB 和财报日期参考值（存在时）。该步骤不尝试从所有自由文本中抽取数字，因此不能替代人工复核。
 
 #### AnalysisContextPack 文档、迁移与回滚（Issue #1389 P6）
 

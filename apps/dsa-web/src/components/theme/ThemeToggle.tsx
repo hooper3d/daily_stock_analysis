@@ -1,12 +1,12 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { Check, Monitor, Moon, Sun } from 'lucide-react';
+import { Check, Moon, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useUiLanguage } from '../../contexts/UiLanguageContext';
 import type { UiTextKey } from '../../i18n/uiText';
 import { cn } from '../../utils/cn';
 
-type ThemeOption = 'light' | 'dark' | 'system';
+type ThemeOption = 'light' | 'dark';
 type ThemeToggleVariant = 'default' | 'nav' | 'rail';
 
 const THEME_OPTIONS: Array<{
@@ -16,7 +16,6 @@ const THEME_OPTIONS: Array<{
 }> = [
   { value: 'light', labelKey: 'theme.light', icon: Sun },
   { value: 'dark', labelKey: 'theme.dark', icon: Moon },
-  { value: 'system', labelKey: 'theme.system', icon: Monitor },
 ];
 
 function resolveThemeLabel(theme: string | undefined, t: (key: UiTextKey) => string) {
@@ -26,7 +25,7 @@ function resolveThemeLabel(theme: string | undefined, t: (key: UiTextKey) => str
     case 'dark':
       return t('theme.dark');
     default:
-      return t('theme.system');
+      return t('theme.dark');
   }
 }
 
@@ -34,6 +33,7 @@ interface ThemeToggleProps {
   variant?: ThemeToggleVariant;
   collapsed?: boolean;
   iconOnly?: boolean;
+  directToggle?: boolean;
   wrapperClassName?: string;
   triggerClassName?: string;
   triggerActiveClassName?: string;
@@ -45,6 +45,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   variant = 'default',
   collapsed = false,
   iconOnly = false,
+  directToggle = false,
   wrapperClassName,
   triggerClassName,
   triggerActiveClassName,
@@ -73,8 +74,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     };
   }, [open]);
 
-  const activeTheme = (theme as ThemeOption | undefined) ?? 'system';
-  const visualTheme = resolvedTheme ?? 'dark';
+  const visualTheme: ThemeOption = resolvedTheme === 'light' ? 'light' : 'dark';
+  const activeTheme: ThemeOption = theme === 'light' || theme === 'dark' ? theme : visualTheme;
   const TriggerIcon = visualTheme === 'light' ? Sun : Moon;
   const isNavVariant = variant === 'nav';
   const isRailVariant = variant === 'rail';
@@ -83,7 +84,13 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     <div className={cn('relative', isRailVariant ? 'w-full' : '', wrapperClassName)} ref={containerRef}>
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (directToggle) {
+            setTheme(visualTheme === 'dark' ? 'light' : 'dark');
+            return;
+          }
+          setOpen((value) => !value);
+        }}
         data-state={open ? 'open' : 'closed'}
         className={cn(
           triggerClassName
@@ -96,8 +103,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           triggerClassName && open ? triggerActiveClassName : '',
           isNavVariant && collapsed ? 'justify-center px-2' : ''
         )}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        aria-haspopup={directToggle ? undefined : 'menu'}
+        aria-expanded={directToggle ? undefined : open}
         aria-label={t('theme.toggle')}
       >
         <TriggerIcon className={iconClassName ?? cn('shrink-0', isRailVariant ? 'h-[18px] w-[18px]' : isNavVariant ? 'h-5 w-5' : 'h-4 w-4')} />
@@ -110,7 +117,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         )}
       </button>
 
-      {open ? (
+      {!directToggle && open ? (
         <div
           role="menu"
           aria-label={t('theme.menu')}

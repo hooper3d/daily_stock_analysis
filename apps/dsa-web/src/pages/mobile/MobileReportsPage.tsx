@@ -119,12 +119,12 @@ const MobileReportsPage = ({ embedded = false, refreshKey = 0 }: MobileReportsPa
     <div className={embedded ? 'space-y-4' : 'mobile-lite-page space-y-4 py-2'}>
       <div>
         {embedded ? (
-          <h2 className="text-base font-semibold text-foreground">分析报告</h2>
+          <h2 className="text-base font-semibold text-foreground">历史报告</h2>
         ) : (
           <h1 className="text-xl font-semibold text-foreground">历史报告</h1>
         )}
         <p className="mt-1 text-sm text-secondary-text">
-          {embedded ? '分析完成后会自动显示在这里。' : '个股分析和市场复盘统一在这里查看。'}
+          {embedded ? '保留最近的个股分析和大盘复盘。' : '个股分析和市场复盘统一在这里查看。'}
         </p>
       </div>
 

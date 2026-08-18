@@ -15,6 +15,7 @@
 """
 
 import logging
+import multiprocessing
 import random
 import time
 from copy import deepcopy
@@ -39,6 +40,26 @@ logger = logging.getLogger(__name__)
 
 # === 标准化列名定义 ===
 STANDARD_COLUMNS = ['date', 'open', 'high', 'low', 'close', 'volume', 'amount', 'pct_chg']
+
+
+def _get_fork_context() -> Optional[Any]:
+    """Return the POSIX fork context used to terminate timed-out provider calls."""
+    try:
+        return multiprocessing.get_context("fork")
+    except ValueError:
+        return None
+
+
+def _run_timeout_process_target(send_connection: Any, task: Callable[[], Any]) -> None:
+    try:
+        send_connection.send(("ok", task()))
+    except Exception as exc:
+        try:
+            send_connection.send(("error", str(exc)))
+        except Exception:
+            pass
+    finally:
+        send_connection.close()
 
 
 def unwrap_exception(exc: Exception) -> Exception:
@@ -2580,7 +2601,7 @@ class DataFetcherManager:
         task_name: str,
     ) -> Tuple[Optional[Any], Optional[str], int]:
         """
-        Execute a task in a short-lived thread and enforce a timeout.
+        Execute a task with a hard timeout when POSIX process isolation is available.
 
         Returns:
             (result, error, duration_ms)
@@ -2594,6 +2615,50 @@ class DataFetcherManager:
 
         if not self._fundamental_timeout_slots.acquire(blocking=False):
             return None, f"{task_name} timeout worker pool exhausted", int(timeout_value * 1000)
+
+        fork_context = _get_fork_context()
+        if fork_context is not None:
+            receive_connection, send_connection = fork_context.Pipe(duplex=False)
+            worker = fork_context.Process(
+                target=_run_timeout_process_target,
+                args=(send_connection, task),
+                daemon=True,
+                name=f"fundamental-{task_name}",
+            )
+            worker_started = False
+            try:
+                worker.start()
+                worker_started = True
+                send_connection.close()
+                if not receive_connection.poll(timeout_value):
+                    worker.terminate()
+                    worker.join(timeout=0.2)
+                    if worker.is_alive() and hasattr(worker, "kill"):
+                        worker.kill()
+                        worker.join(timeout=0.2)
+                    return None, f"{task_name} timeout", int(timeout_value * 1000)
+                try:
+                    status, payload = receive_connection.recv()
+                except EOFError:
+                    return None, f"{task_name} process exited without result", int(
+                        (time.time() - start) * 1000
+                    )
+                worker.join(timeout=0.2)
+                if status == "error":
+                    return None, str(payload), int((time.time() - start) * 1000)
+                return payload, None, int((time.time() - start) * 1000)
+            except Exception as exc:
+                if worker_started and worker.is_alive():
+                    worker.terminate()
+                    worker.join(timeout=0.2)
+                return None, str(exc), int((time.time() - start) * 1000)
+            finally:
+                receive_connection.close()
+                send_connection.close()
+                try:
+                    self._fundamental_timeout_slots.release()
+                except ValueError:
+                    pass
 
         def runner() -> None:
             try:

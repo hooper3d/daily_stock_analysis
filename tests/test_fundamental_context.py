@@ -4,6 +4,7 @@ Tests for structured fundamental context (P0).
 """
 
 import os
+import multiprocessing
 import sys
 import time
 import unittest
@@ -400,7 +401,7 @@ class TestFundamentalContext(unittest.TestCase):
         self.assertGreater(budgets.get("dragon_tiger", 0.0), 0.0)
         self.assertGreater(budgets.get("boards", 0.0), 0.0)
 
-    def test_run_with_timeout_limits_hanging_workers(self) -> None:
+    def test_thread_timeout_fallback_limits_hanging_workers(self) -> None:
         manager = DataFetcherManager(fetchers=[])
         manager._fundamental_timeout_slots = BoundedSemaphore(1)
 
@@ -411,16 +412,36 @@ class TestFundamentalContext(unittest.TestCase):
             return 1
 
         try:
-            result, err, _ = manager._run_with_timeout(_hanging_task, 0.01, "hang")
-            self.assertIsNone(result)
-            self.assertIn("timeout", err or "")
+            with patch("data_provider.base._get_fork_context", return_value=None):
+                result, err, _ = manager._run_with_timeout(_hanging_task, 0.01, "hang")
+                self.assertIsNone(result)
+                self.assertIn("timeout", err or "")
 
-            result2, err2, _ = manager._run_with_timeout(_hanging_task, 0.01, "hang")
-            self.assertIsNone(result2)
-            self.assertIn("worker pool exhausted", err2 or "")
+                result2, err2, _ = manager._run_with_timeout(_hanging_task, 0.01, "hang")
+                self.assertIsNone(result2)
+                self.assertIn("worker pool exhausted", err2 or "")
         finally:
             unblock.set()
             time.sleep(0.02)
+
+    @unittest.skipUnless(
+        "fork" in multiprocessing.get_all_start_methods(),
+        "process timeout isolation requires POSIX fork",
+    )
+    def test_process_timeout_reclaims_slot_after_hanging_task(self) -> None:
+        manager = DataFetcherManager(fetchers=[])
+        manager._fundamental_timeout_slots = BoundedSemaphore(1)
+
+        def _hanging_task():
+            time.sleep(1)
+
+        result, err, _ = manager._run_with_timeout(_hanging_task, 0.01, "hang")
+        self.assertIsNone(result)
+        self.assertIn("timeout", err or "")
+
+        result2, err2, _ = manager._run_with_timeout(lambda: 7, 0.2, "quick")
+        self.assertEqual(result2, 7)
+        self.assertIsNone(err2)
 
     def test_infer_block_status_treats_all_null_payload_as_non_ok(self) -> None:
         self.assertEqual(

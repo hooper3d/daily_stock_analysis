@@ -149,6 +149,33 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         ],
         "warning_codes": [],
     },
+    "CODEX_CLI_MODEL": {
+        "title": "Codex CLI Model",
+        "description": "Exact Codex model used for analysis and report attribution when GENERATION_BACKEND=codex_cli.",
+        "category": "ai_model",
+        "data_type": "string",
+        "ui_control": "text",
+        "is_sensitive": False,
+        "is_required": False,
+        "is_editable": True,
+        "default_value": "",
+        "placeholder": "gpt-5.6-sol",
+        "validation": {"pattern": r"^$|^[^\s|<>;`$]+$"},
+        "display_order": 1,
+        "help_key": "settings.ai_model.CODEX_CLI_MODEL",
+        "examples": [
+            "CODEX_CLI_MODEL=gpt-5.6-sol",
+            "CODEX_CLI_MODEL=gpt-5.6-terra",
+            "CODEX_CLI_MODEL=gpt-5.6-luna",
+        ],
+        "docs": [
+            {
+                "label": "LLM 配置指南",
+                "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/LLM_CONFIG_GUIDE.md",
+            },
+        ],
+        "warning_codes": [],
+    },
     "OPENCODE_CLI_MODEL": {
         "title": "OpenCode CLI Model",
         "description": "Optional model override passed to OpenCode CLI when GENERATION_BACKEND=opencode_cli. Leave empty to use OpenCode's default model.",
@@ -161,7 +188,7 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         "default_value": "",
         "placeholder": "optional provider/model override",
         "validation": {"pattern": r"^$|^[^\s|<>;`$]+$"},
-        "display_order": 1,
+        "display_order": 2,
         "help_key": "settings.ai_model.OPENCODE_CLI_MODEL",
         "examples": [
             "OPENCODE_CLI_MODEL=provider/model",
@@ -288,6 +315,31 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         "display_order": 1,
         "help_key": "settings.ai_model.LOCAL_CLI_BACKEND_MAX_CONCURRENCY",
         "examples": ["LOCAL_CLI_BACKEND_MAX_CONCURRENCY=1"],
+        "docs": [
+            {
+                "label": "LLM 配置指南",
+                "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/LLM_CONFIG_GUIDE.md",
+            },
+        ],
+        "warning_codes": [],
+    },
+    "LOCAL_CLI_HTTPS_PROXY": {
+        "title": "Local CLI HTTPS Proxy",
+        "description": "Optional credential-free loopback HTTPS proxy used only by local CLI child processes.",
+        "category": "ai_model",
+        "data_type": "string",
+        "ui_control": "text",
+        "is_sensitive": False,
+        "is_required": False,
+        "is_editable": True,
+        "default_value": "",
+        "placeholder": "http://127.0.0.1:7890",
+        "validation": {
+            "pattern": r"^$|^https?://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/?$"
+        },
+        "display_order": 2,
+        "help_key": "settings.ai_model.LOCAL_CLI_HTTPS_PROXY",
+        "examples": ["LOCAL_CLI_HTTPS_PROXY=http://127.0.0.1:7890"],
         "docs": [
             {
                 "label": "LLM 配置指南",

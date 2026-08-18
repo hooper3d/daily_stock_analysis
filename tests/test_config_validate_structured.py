@@ -249,6 +249,34 @@ class TestValidateStructuredLLM:
 
         assert not [i for i in issues if i.severity == "error"]
 
+    def test_codex_cli_generation_backend_accepts_safe_model_without_litellm_keys(self):
+        cfg = _make_config(
+            generation_backend="codex_cli",
+            codex_cli_model="gpt-5.6-sol",
+            llm_model_list=[],
+            litellm_model="",
+            gemini_api_keys=[],
+            anthropic_api_keys=[],
+            openai_api_keys=[],
+            deepseek_api_keys=[],
+        )
+
+        issues = cfg.validate_structured()
+
+        assert not [i for i in issues if i.severity == "error"]
+
+    def test_codex_cli_generation_backend_rejects_unsafe_model_token(self):
+        for model in ("gpt-5.6-sol;rm", "gpt/$MODEL"):
+            cfg = _make_config(
+                generation_backend="codex_cli",
+                codex_cli_model=model,
+            )
+
+            issues = cfg.validate_structured()
+
+            error = next(i for i in issues if i.field == "CODEX_CLI_MODEL")
+            assert error.severity == "error"
+
     def test_opencode_cli_generation_backend_rejects_unsafe_model_token(self):
         for model in ("deepseek/model;rm", "provider/$MODEL"):
             cfg = _make_config(

@@ -2505,7 +2505,11 @@ class LocalCliGenerationBackend(GenerationBackend):
 
         return GenerationResult(
             text=text,
-            model=self._preset.preset_id,
+            model=(
+                self._get_codex_cli_model()
+                if self._preset.preset_id == CODEX_CLI_BACKEND_ID
+                else self._preset.preset_id
+            ) or self._preset.preset_id,
             provider=self._preset.preset_id,
             backend=self.backend_id,
             usage={
@@ -2596,6 +2600,15 @@ class LocalCliGenerationBackend(GenerationBackend):
         argv: list[str],
         prompt_path: Optional[Path],
     ) -> list[str]:
+        if self._preset.preset_id == CODEX_CLI_BACKEND_ID:
+            model = self._get_codex_cli_model()
+            if not model:
+                return argv
+            try:
+                insert_at = argv.index("exec")
+            except ValueError:
+                insert_at = 0
+            return [*argv[:insert_at], "--model", model, *argv[insert_at:]]
         if self._preset.preset_id != OPENCODE_CLI_BACKEND_ID:
             return argv
         model = self._get_opencode_cli_model()
@@ -2624,6 +2637,25 @@ class LocalCliGenerationBackend(GenerationBackend):
                 *runtime_argv[insert_at:],
             ]
         return runtime_argv
+
+    def _get_codex_cli_model(self) -> str:
+        model = str(getattr(self._config, "codex_cli_model", "") or "").strip()
+        if not model:
+            return ""
+        unsafe = _first_unsafe_token([model])
+        if unsafe or any(ch.isspace() for ch in model) or "$" in model:
+            raise self._error(
+                GenerationErrorCode.UNSAFE_CONFIG,
+                stage="configuration",
+                retryable=False,
+                fallbackable=False,
+                details={
+                    "reason": "unsafe_codex_cli_model",
+                    "field": "CODEX_CLI_MODEL",
+                    "token_preview": unsafe or redact_diagnostic_text(model, limit=120),
+                },
+            )
+        return model
 
     def _get_opencode_cli_model(self) -> str:
         model = str(getattr(self._config, "opencode_cli_model", "") or "").strip()
@@ -2668,6 +2700,9 @@ class LocalCliGenerationBackend(GenerationBackend):
         prompt_path: Path,
         diagnostics: Dict[str, Any],
     ) -> None:
+        if self._preset.preset_id == CODEX_CLI_BACKEND_ID:
+            diagnostics["codex_model_override"] = bool(self._get_codex_cli_model())
+            return
         if self._preset.preset_id != OPENCODE_CLI_BACKEND_ID:
             return
         diagnostics["opencode_model_override"] = bool(self._get_opencode_cli_model())

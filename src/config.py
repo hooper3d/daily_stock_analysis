@@ -40,6 +40,7 @@ from src.notification_contracts import (
 from src.services.stock_list_parser import split_stock_list
 from src.llm.backend_registry import (
     AUTO_AGENT_BACKEND_ID,
+    CODEX_CLI_BACKEND_ID,
     GENERATION_ONLY_BACKEND_IDS,
     LOCAL_CLI_GENERATION_BACKEND_IDS,
     LITELLM_BACKEND_ID,
@@ -76,6 +77,14 @@ from src.scheduler import normalize_schedule_times
 from src.utils.market_review_region import normalize_market_review_region_lenient
 
 logger = logging.getLogger(__name__)
+
+
+def _unsafe_local_cli_model(value: str) -> bool:
+    return bool(value) and (
+        any(character.isspace() for character in value)
+        or any(marker in value for marker in ("|", ">", "<", ";", "`", "&&", "||", "$"))
+    )
+
 
 @dataclass
 class ConfigIssue:
@@ -902,6 +911,7 @@ class Config:
     generation_backend_max_output_bytes: int = DEFAULT_LOCAL_CLI_MAX_OUTPUT_BYTES
     generation_backend_max_concurrency: int = DEFAULT_GENERATION_BACKEND_MAX_CONCURRENCY
     local_cli_backend_max_concurrency: int = DEFAULT_LOCAL_CLI_BACKEND_MAX_CONCURRENCY
+    codex_cli_model: str = ""
     opencode_cli_model: str = ""
     # LiteLLM unified model config (provider/model format, e.g. gemini/gemini-3.1-pro-preview)
     litellm_model: str = ""  # Primary model; must include provider prefix when set explicitly
@@ -1650,6 +1660,7 @@ class Config:
             minimum=1,
             maximum=MAX_LOCAL_CLI_BACKEND_MAX_CONCURRENCY,
         )
+        codex_cli_model = (os.getenv('CODEX_CLI_MODEL', '') or '').strip()
         opencode_cli_model = (os.getenv('OPENCODE_CLI_MODEL', '') or '').strip()
 
         agent_litellm_model = normalize_agent_litellm_model(
@@ -1805,6 +1816,7 @@ class Config:
             generation_backend_max_output_bytes=generation_backend_max_output_bytes,
             generation_backend_max_concurrency=generation_backend_max_concurrency,
             local_cli_backend_max_concurrency=local_cli_backend_max_concurrency,
+            codex_cli_model=codex_cli_model,
             opencode_cli_model=opencode_cli_model,
             litellm_model=litellm_model,
             litellm_fallback_models=litellm_fallback_models,
@@ -3186,16 +3198,21 @@ class Config:
                 ),
                 field="LITELLM_MODEL",
             ))
+        if generation_backend == CODEX_CLI_BACKEND_ID:
+            codex_model = (self.codex_cli_model or "").strip()
+            if _unsafe_local_cli_model(codex_model):
+                issues.append(ConfigIssue(
+                    severity="error",
+                    message=(
+                        "CODEX_CLI_MODEL 是可选的 Codex 模型覆盖值。"
+                        "配置时会作为单个 --model 参数传给 Codex，不能包含空白或 shell 元字符；"
+                        "不配置时 DSA 无法准确记录 Codex 实际使用的模型。"
+                    ),
+                    field="CODEX_CLI_MODEL",
+                ))
         if generation_backend == OPENCODE_CLI_BACKEND_ID:
             opencode_model = (self.opencode_cli_model or "").strip()
-            unsafe_model = bool(opencode_model) and (
-                any(ch.isspace() for ch in opencode_model)
-                or any(
-                    marker in opencode_model
-                    for marker in ("|", ">", "<", ";", "`", "&&", "||", "$")
-                )
-            )
-            if unsafe_model:
+            if _unsafe_local_cli_model(opencode_model):
                 issues.append(ConfigIssue(
                     severity="error",
                     message=(

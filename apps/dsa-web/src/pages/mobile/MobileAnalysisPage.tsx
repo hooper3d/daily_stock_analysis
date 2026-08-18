@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { analysisApi } from '../../api/analysis';
 import { toApiErrorMessage } from '../../api/error';
+import { AnalysisFunnel } from '../../components/analysis/AnalysisFunnel';
 import { Button, InlineAlert } from '../../components/common';
-import type { AnalysisRequest, TaskInfo, TaskStatus } from '../../types/analysis';
+import type { AnalysisReport, AnalysisRequest, TaskInfo, TaskStatus } from '../../types/analysis';
+import type { RunFlowSnapshot } from '../../types/runFlow';
 import { normalizeStockCode } from '../../utils/stockCode';
 import MobileReportsPage from './MobileReportsPage';
 
@@ -13,7 +15,7 @@ const isActiveTaskStatus = (task: TaskStatus) => task.status === 'pending' || ta
 
 const getModelDisplayName = (modelName?: string) => {
   if (!modelName) return null;
-  if (modelName === 'codex_cli') return 'ChatGPT Plus · Codex';
+  if (modelName === 'codex_cli') return 'Codex CLI · 模型未记录';
   if (modelName.startsWith('deepseek/')) return modelName.replace('deepseek/', 'DeepSeek · ');
   return modelName;
 };
@@ -33,9 +35,12 @@ type SubmitStockOptions = {
 };
 
 const MobileAnalysisPage = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [code, setCode] = useState(() => searchParams.get('code') || '');
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
+  const [taskFlows, setTaskFlows] = useState<Record<string, RunFlowSnapshot>>({});
+  const [completedReport, setCompletedReport] = useState<AnalysisReport | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState('已提交');
@@ -45,6 +50,8 @@ const MobileAnalysisPage = () => {
   const [reportsRefreshKey, setReportsRefreshKey] = useState(0);
   const hadActiveTasksRef = useRef(false);
   const autoSubmittedRef = useRef(false);
+  const activeTasks = tasks.filter(isActiveTask);
+  const activeTaskIds = activeTasks.map((task) => task.taskId).sort().join('|');
 
   const loadTasks = useCallback(async (showError = true) => {
     try {
@@ -73,6 +80,37 @@ const MobileAnalysisPage = () => {
   }, [loadTasks, tasks]);
 
   useEffect(() => {
+    const taskIds = activeTaskIds ? activeTaskIds.split('|').filter(Boolean) : [];
+    if (taskIds.length === 0) return undefined;
+
+    let cancelled = false;
+    const loadFlows = async () => {
+      const snapshots = await Promise.all(taskIds.map(async (taskId) => {
+        try {
+          return await analysisApi.getTaskFlow(taskId);
+        } catch {
+          return null;
+        }
+      }));
+      if (cancelled) return;
+      setTaskFlows((current) => {
+        const next = { ...current };
+        snapshots.forEach((snapshot) => {
+          if (snapshot) next[snapshot.taskId] = snapshot;
+        });
+        return next;
+      });
+    };
+
+    void loadFlows();
+    const timer = window.setInterval(() => void loadFlows(), 2_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeTaskIds]);
+
+  useEffect(() => {
     if (!trackedTask) return undefined;
 
     let cancelled = false;
@@ -87,6 +125,7 @@ const MobileAnalysisPage = () => {
         setNotice(null);
         await loadTasks(false);
         if (status.status === 'completed') {
+          if (status.result?.report) setCompletedReport(status.result.report);
           setNoticeTitle('分析完成');
           setNotice(`${trackedTask.stockCode} 分析完成，新报告已生成。`);
           setReportsRefreshKey((current) => current + 1);
@@ -124,6 +163,7 @@ const MobileAnalysisPage = () => {
     setError(null);
     setNoticeTitle('已提交');
     setNotice(null);
+    setCompletedReport(null);
     try {
       const response = await analysisApi.analyzeAsync({
         stockCode: normalized,
@@ -184,7 +224,8 @@ const MobileAnalysisPage = () => {
     }
   };
 
-  const activeTasks = tasks.filter(isActiveTask);
+  const activeStockTasks = activeTasks.filter((task) => task.stockCode !== 'MARKET');
+  const activeMarketTasks = activeTasks.filter((task) => task.stockCode === 'MARKET');
   const latestFailedTask = tasks.find((task) => task.status === 'failed' || task.status === 'interrupted');
 
   return (
@@ -224,11 +265,19 @@ const MobileAnalysisPage = () => {
       {notice ? <InlineAlert variant="success" title={noticeTitle} message={notice} /> : null}
       {error ? <InlineAlert variant="danger" title="操作失败" message={error} /> : null}
 
-      {activeTasks.length > 0 ? (
+      {activeStockTasks.length > 0 ? (
+        <div className="space-y-4">
+          {activeStockTasks.map((task) => (
+            <AnalysisFunnel key={task.taskId} task={task} flow={taskFlows[task.taskId]} />
+          ))}
+        </div>
+      ) : null}
+
+      {activeMarketTasks.length > 0 ? (
         <section>
-          <h2 className="mb-2 text-sm font-semibold text-foreground">正在分析</h2>
+          <h2 className="mb-2 text-sm font-semibold text-foreground">正在生成大盘复盘</h2>
           <div className="divide-y divide-border border-y border-border">
-            {activeTasks.map((task) => (
+            {activeMarketTasks.map((task) => (
               <article key={task.taskId} className="flex items-start gap-3 py-3">
                 <LoaderCircle className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-cyan" />
                 <div className="min-w-0 flex-1">
@@ -247,6 +296,13 @@ const MobileAnalysisPage = () => {
             ))}
           </div>
         </section>
+      ) : null}
+
+      {completedReport ? (
+        <AnalysisFunnel
+          report={completedReport}
+          onOpenReport={(recordId) => navigate(`/reports?id=${recordId}`)}
+        />
       ) : null}
 
       {latestFailedTask ? (

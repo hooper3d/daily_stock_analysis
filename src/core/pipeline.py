@@ -74,6 +74,7 @@ from src.services.analysis_context_builder import (
     AnalysisContextBuilder,
     PipelineAnalysisArtifacts,
 )
+from src.services.analysis_grounding import apply_analysis_grounding_guardrail
 from src.services.market_structure_service import MarketStructureService
 from src.services.run_diagnostics import (
     activate_run_diagnostic_context,
@@ -824,6 +825,12 @@ class StockAnalysisPipeline:
                 realtime_data = enhanced_context.get('realtime', {})
                 result.current_price = realtime_data.get('price')
                 result.change_pct = realtime_data.get('change_pct')
+                apply_analysis_grounding_guardrail(
+                    result,
+                    trend_result,
+                    realtime_quote,
+                    fundamental_context,
+                )
 
             # Step 7.6: chip_structure fallback (Issue #589) and unavailable collapse
             if result:
@@ -1552,11 +1559,17 @@ class StockAnalysisPipeline:
                     getattr(result, "action", None)
                 )
                 action_chain_valid = pipeline_start_action is not None
-                fill_price_position_if_needed(result, trend_result, realtime_quote)
                 realtime_data = initial_context.get("realtime_quote", {})
                 if isinstance(realtime_data, dict):
                     result.current_price = realtime_data.get("price")
                     result.change_pct = realtime_data.get("change_pct")
+                apply_analysis_grounding_guardrail(
+                    result,
+                    trend_result,
+                    realtime_quote,
+                    fundamental_context,
+                )
+                fill_price_position_if_needed(result, trend_result, realtime_quote)
                 action_before_guardrail = getattr(result, "action", None)
                 advice_before_guardrail = getattr(result, "operation_advice", None)
                 stabilize_decision_with_structure(result, trend_result, fundamental_context)

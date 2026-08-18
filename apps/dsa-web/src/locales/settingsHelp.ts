@@ -64,6 +64,18 @@ const settingsHelpZhCN: SettingsHelpMap = {
     ],
     examples: [],
   },
+  'settings.ai_model.CODEX_CLI_MODEL': {
+    title: 'Codex CLI 模型',
+    showFieldKey: true,
+    summary: '指定本次分析实际使用并记录的 Codex 模型 ID。',
+    usage: '仅在“分析生成方式”选择 Codex CLI 时生效，例如 gpt-5.6-sol。',
+    valueNotes: [
+      '可填写账号可用的 gpt-5.6-sol、gpt-5.6-terra 或 gpt-5.6-luna。',
+      '留空时 Codex 使用自身默认模型，但任务与报告无法准确记录模型 ID。',
+    ],
+    impact: ['影响普通分析、大盘复盘和文本生成的 Codex CLI 调用，不影响问股助手。'],
+    examples: ['CODEX_CLI_MODEL=gpt-5.6-sol'],
+  },
   'settings.ai_model.OPENCODE_CLI_MODEL': {
     title: 'OpenCode CLI 模型',
     showFieldKey: true,
@@ -99,6 +111,13 @@ const settingsHelpZhCN: SettingsHelpMap = {
     summary: '限制同时启动多少个本地命令行生成进程。',
     usage: '默认 1，避免同时启动多个本地 CLI 进程导致机器变慢或输出互相干扰。',
     valueNotes: ['最终并发不会超过“模型生成最大并发”。'],
+  },
+  'settings.ai_model.LOCAL_CLI_HTTPS_PROXY': {
+    title: '本地 CLI HTTPS 代理',
+    summary: '只为 Codex、Claude Code、OpenCode 子进程配置本机回环代理。',
+    usage: '仅接受不含账号密码的 127.0.0.1、localhost 或 ::1 HTTP(S) 地址。',
+    valueNotes: ['不会影响行情、新闻等数据源，也不会影响 LiteLLM 回退请求。'],
+    examples: ['LOCAL_CLI_HTTPS_PROXY=http://127.0.0.1:7890'],
   },
   'settings.ai_model.LITELLM_MODEL': {
     title: '主模型',
@@ -1314,6 +1333,18 @@ const settingsHelpEnUS: SettingsHelpMap = {
     ],
     examples: [],
   },
+  'settings.ai_model.CODEX_CLI_MODEL': {
+    title: 'Codex CLI Model',
+    showFieldKey: true,
+    summary: 'Pins and records the exact Codex model ID used for analysis.',
+    usage: 'Only applies when Analysis Generation Method is Codex CLI, for example gpt-5.6-sol.',
+    valueNotes: [
+      'Use an account-available model such as gpt-5.6-sol, gpt-5.6-terra, or gpt-5.6-luna.',
+      'When empty, Codex uses its own default but task and report attribution cannot identify it exactly.',
+    ],
+    impact: ['Affects regular analysis, market review, and text generation through Codex CLI. It does not affect the ask-stock assistant.'],
+    examples: ['CODEX_CLI_MODEL=gpt-5.6-sol'],
+  },
   'settings.ai_model.OPENCODE_CLI_MODEL': {
     title: 'OpenCode CLI Model',
     showFieldKey: true,
@@ -1349,6 +1380,13 @@ const settingsHelpEnUS: SettingsHelpMap = {
     summary: 'Limits how many local command-line generation processes may run at the same time.',
     usage: 'Default is 1 to avoid starting multiple local CLI processes at once and slowing the machine down.',
     valueNotes: ['Final concurrency never exceeds Model Generation Max Concurrency.'],
+  },
+  'settings.ai_model.LOCAL_CLI_HTTPS_PROXY': {
+    title: 'Local CLI HTTPS Proxy',
+    summary: 'Sets a loopback proxy only for Codex, Claude Code, and OpenCode child processes.',
+    usage: 'Only credential-free HTTP(S) URLs on 127.0.0.1, localhost, or ::1 are accepted.',
+    valueNotes: ['This does not affect market/news data sources or LiteLLM fallback requests.'],
+    examples: ['LOCAL_CLI_HTTPS_PROXY=http://127.0.0.1:7890'],
   },
   'settings.ai_model.LITELLM_MODEL': {
     title: 'Primary Model',

@@ -144,6 +144,53 @@ print({final_payload!r})
     assert "last_message" not in result.diagnostics["stdout_preview"]
 
 
+def test_codex_model_override_is_selected_and_reported(tmp_path: Path) -> None:
+    argv_path = tmp_path / "argv.json"
+    script = _script(
+        tmp_path,
+        f"""
+import json, pathlib, sys
+args = sys.argv[1:]
+pathlib.Path({str(argv_path)!r}).write_text(json.dumps(args), encoding="utf-8")
+output_path = args[args.index("--output-last-message") + 1]
+pathlib.Path(output_path).write_text('{{"sentiment_score": 88}}', encoding="utf-8")
+""",
+    )
+    preset = LocalCliPreset(
+        preset_id="codex_cli",
+        executable=sys.executable,
+        argv=(script, *CODEX_CLI_PRESET.argv),
+        display_name="Mock Codex CLI",
+        output_last_message_arg=CODEX_CLI_PRESET.output_last_message_arg,
+        contract_args=CODEX_CLI_PRESET.contract_args,
+    )
+    backend = LocalCliGenerationBackend(
+        _config(codex_cli_model="gpt-5.6-sol"),
+        preset=preset,
+    )
+
+    result = backend.generate("prompt", {}, response_validator=lambda text: json.loads(text))
+    argv = json.loads(argv_path.read_text(encoding="utf-8"))
+
+    assert argv[argv.index("exec") - 2:argv.index("exec")] == ["--model", "gpt-5.6-sol"]
+    assert result.model == "gpt-5.6-sol"
+    assert result.diagnostics["codex_model_override"] is True
+
+
+def test_codex_runtime_rejects_unsafe_model_override(tmp_path: Path) -> None:
+    backend = _backend(
+        tmp_path,
+        "print('should not execute')",
+        codex_cli_model="gpt-5.6-sol && calc",
+    )
+
+    with pytest.raises(GenerationError) as exc_info:
+        backend.generate("prompt", {})
+
+    assert exc_info.value.error_code is GenerationErrorCode.UNSAFE_CONFIG
+    assert exc_info.value.details["reason"] == "unsafe_codex_cli_model"
+
+
 def test_codex_preset_pins_noninteractive_approval_policy_before_exec() -> None:
     assert CODEX_CLI_PRESET.argv[:3] == (
         "--ask-for-approval",

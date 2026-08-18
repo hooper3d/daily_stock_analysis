@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:mobile-lite": "node scripts/dev-mobile-lite.mjs",
     "build": "tsc -b && vite build",
     "build:mobile-lite": "node scripts/build-mobile-lite.mjs",
     "lint": "eslint .",

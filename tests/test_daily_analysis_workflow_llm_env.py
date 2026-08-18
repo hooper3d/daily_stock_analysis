@@ -122,6 +122,7 @@ def test_daily_analysis_maps_generation_backend_runtime_config() -> None:
 
     for key in (
         "GENERATION_BACKEND",
+        "CODEX_CLI_MODEL",
         "GENERATION_FALLBACK_BACKEND",
         "GENERATION_BACKEND_TIMEOUT_SECONDS",
         "GENERATION_BACKEND_MAX_OUTPUT_BYTES",

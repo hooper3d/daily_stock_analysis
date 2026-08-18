@@ -149,9 +149,11 @@ P5 在不升级 `PACK_VERSION`、不新增 fetcher、不新增配置项、不做
 - `block_scores: Dict[str, int]`：固定六块的状态分。
 - `limitations: List[str]`：最多 5 条稳定限制说明，使用 `block: status` 形式。
 
-评分只计算固定六块，不随辅助块缺失重归一化，未来新增 block 不自动影响总分。原 P5 / 非 A 股口径保留 `quote=25`、`daily_bars=25`、`technical=25`、`news=10`、`fundamentals=10`、`chip=5`；A 股 `2.0-cn` 口径调整为 `quote=20`、`daily_bars=20`、`technical=20`、`news=10`、`fundamentals=25`、`chip=5`，提高基本面证据的权重。状态分固定为 `available=100`、`partial=75`、`estimated=75`、`not_supported=70`、`fallback=65`、`stale=50`、`missing=35`、`fetch_failed=25`。总分公式为 `round(sum(block_score * weight) / sum(weight))`。
+评分只计算固定六块，不随辅助块缺失重归一化，未来新增 block 不自动影响总分。原 P5 / 非 A 股口径保留 `quote=25`、`daily_bars=25`、`technical=25`、`news=10`、`fundamentals=10`、`chip=5`；A 股 `2.1-cn` 口径使用 `quote=20`、`daily_bars=20`、`technical=20`、`news=10`、`fundamentals=25`、`chip=5`，提高基本面证据的权重并加入确定性内部一致性核验。状态分固定为 `available=100`、`partial=75`、`estimated=75`、`not_supported=70`、`fallback=65`、`stale=50`、`missing=35`、`fetch_failed=25`。总分公式为 `round(sum(block_score * weight) / sum(weight))`。
 
-A 股基本面分由八项 coverage 加权得到：估值 15%、成长 20%、财报 20%、股东 10%、资金 15%、解禁 10%、龙虎榜 5%、板块 5%。最近财报距当前超过 270 天时，成长和财报分最多计 50；报告期异常晚于当前日期时最多计 25。存在巨潮公告块时，基本面分按基本面 coverage 90% + 官方公告 10% 合成；旧记录没有公告块时不倒扣。行情、日线或技术块为 `missing` / `fetch_failed` 时总分最高 69，基本面分低于 70 时总分最高 84。低敏 overview 通过 `scoring_version` 标明口径，并增加 `market`、`fundamentals`、`information` 三项 `dimension_scores`；基本面块只公开八项 coverage 状态，不公开原始财务载荷。
+A 股基本面分由八项 coverage 加权得到：估值 15%、成长 20%、财报 20%、股东 10%、资金 15%、解禁 10%、龙虎榜 5%、板块 5%。最近财报距当前超过 270 天时，成长和财报分最多计 50；报告期异常晚于当前日期时最多计 25。存在巨潮公告块时，基本面分按基本面 coverage 90% + 官方公告 10% 合成；旧记录没有公告块时不倒扣。行情、日线或技术块为 `missing` / `fetch_failed` 时总分最高 69，基本面分低于 70 时总分最高 84。`scoring_version = 2.1-cn` 还会对行情价格、涨跌幅、日线 OHLC/日期顺序、盘中实时叠加价和技术层当前价/均线做确定性正确性核验；问题会降低对应 block 分并写入内部 `integrity` 摘要。低敏 overview 继续只公开口径版本和 `market`、`fundamentals`、`information` 三项 `dimension_scores`，不公开原始财务载荷或校验明细。
+
+报告生成后还会执行结构化数值 grounding：当前价、MA5/10/20 等事实字段以本次输入快照为准；明显不合理的买点、止损或目标价不会进入可执行报告，而会替换为不可用提示、把置信度降为低，并在 `dashboard.data_grounding` 中记录校验状态、修正字段和低敏参考值。该护栏不解析或改写自由文本中的所有数字，也不替代人工投资判断。
 
 `limitations` 优先列出核心块 `quote` / `daily_bars` / `technical` 的 `stale`、`fallback`、`missing`、`fetch_failed`、`partial`、`estimated`；其次列出辅助块 `news` / `fundamentals` / `chip` 的 `fetch_failed`、`fallback`、`stale`。辅助块单纯缺失不进入限制列表，避免把新闻缺失、未配置搜索或不支持能力解释成利好/利空。
 

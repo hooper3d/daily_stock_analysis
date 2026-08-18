@@ -16,6 +16,7 @@ from src.schemas.analysis_context_pack import (
     ContextFieldStatus,
     DataQuality,
 )
+from src.services.a_share_data_quality import DataIntegrityResult, evaluate_a_share_snapshot
 
 
 _REALTIME_OVERLAY_WARNING = "intraday_realtime_overlay"
@@ -118,10 +119,21 @@ class AnalysisContextBuilder:
         portfolio_block = _build_portfolio_block(artifacts)
         if portfolio_block is not None:
             blocks["portfolio"] = portfolio_block
+        integrity = None
+        if str(artifacts.market or "").strip().lower() == "cn":
+            integrity = evaluate_a_share_snapshot(
+                code=artifacts.code,
+                realtime_quote=artifacts.realtime_quote,
+                base_context=artifacts.base_context,
+                enhanced_context=artifacts.enhanced_context,
+                trend_result=artifacts.trend_result,
+            )
+            data_quality_warnings.extend(issue.code for issue in integrity.issues)
         data_quality = _build_data_quality(
             blocks,
             warnings=data_quality_warnings,
             market=artifacts.market,
+            integrity=integrity,
         )
 
         return AnalysisContextPack(
@@ -682,6 +694,7 @@ def _build_data_quality(
     *,
     warnings: List[str],
     market: str,
+    integrity: Optional[DataIntegrityResult] = None,
 ) -> DataQuality:
     normalized_market = str(market or "").strip().lower()
     weights = _CN_QUALITY_BLOCK_WEIGHTS if normalized_market == "cn" else _QUALITY_BLOCK_WEIGHTS
@@ -689,6 +702,8 @@ def _build_data_quality(
     weighted_sum = 0
     for key, weight in weights.items():
         score = _quality_block_score(blocks, key, include_announcements=normalized_market == "cn")
+        if integrity is not None and key in integrity.block_scores:
+            score = min(score, integrity.block_scores[key])
         block_scores[key] = score
         weighted_sum += score * weight
 
@@ -707,16 +722,23 @@ def _build_data_quality(
             effective_warnings.append("fundamental_quality_below_guardrail")
 
     dimension_scores = _quality_dimension_scores(blocks, block_scores)
+    metadata: Dict[str, Any] = {
+        "scoring_version": "2.1-cn" if normalized_market == "cn" else "1.0",
+        "dimension_scores": dimension_scores,
+    }
+    if integrity is not None:
+        metadata["integrity"] = {
+            "score": integrity.score,
+            "segment": integrity.segment,
+            "issues": [issue.code for issue in integrity.issues],
+        }
     return DataQuality(
         overall_score=overall_score,
         level=_quality_level(overall_score),
         block_scores=block_scores,
         limitations=_quality_limitations(blocks),
         warnings=list(dict.fromkeys(effective_warnings)),
-        metadata={
-            "scoring_version": "2.0-cn" if normalized_market == "cn" else "1.0",
-            "dimension_scores": dimension_scores,
-        },
+        metadata=metadata,
     )
 
 

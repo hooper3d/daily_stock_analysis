@@ -52,6 +52,7 @@ from src.llm.hermes import (
 from src.llm.generation_params import apply_litellm_generation_params
 from src.llm.errors import call_litellm_with_param_recovery
 from src.llm.backend_registry import (
+    CODEX_CLI_BACKEND_ID,
     LOCAL_CLI_GENERATION_BACKEND_IDS,
     LITELLM_BACKEND_ID,
     resolve_generation_backend_id,
@@ -3526,6 +3527,8 @@ class GeminiAnalyzer:
             model_name = config.litellm_model or "unknown"
             if backend_id in LOCAL_CLI_GENERATION_BACKEND_IDS:
                 model_name = backend_id
+                if backend_id == CODEX_CLI_BACKEND_ID:
+                    model_name = config.codex_cli_model or backend_id
                 legacy_audit_context["transport"] = backend_id
             logger.info(f"========== AI 分析 {name}({code}) ==========")
             logger.info(f"[LLM配置] 模型: {model_name}")

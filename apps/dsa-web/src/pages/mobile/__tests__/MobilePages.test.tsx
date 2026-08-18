@@ -17,6 +17,7 @@ vi.mock('../../../api/analysis', () => ({
     triggerMarketReview: vi.fn(),
     getTasks: vi.fn(),
     getStatus: vi.fn(),
+    getTaskFlow: vi.fn(),
   },
 }));
 
@@ -78,6 +79,26 @@ describe('mobile lite pages', () => {
     vi.mocked(analysisApi.getTasks).mockResolvedValue({ total: 0, pending: 0, processing: 0, tasks: [] });
     vi.mocked(analysisApi.analyzeAsync).mockResolvedValue({ taskId: 'task-1', status: 'pending' });
     vi.mocked(analysisApi.getStatus).mockResolvedValue({ taskId: 'task-1', status: 'processing', progress: 50 });
+    vi.mocked(analysisApi.getTaskFlow).mockResolvedValue({
+      taskId: 'task-1',
+      traceId: 'trace-1',
+      stockCode: '300037',
+      stockName: '新宙邦',
+      status: 'running',
+      summary: {
+        elapsedMs: 12_000,
+        failedAttempts: 0,
+        fallbackCount: 0,
+        model: 'gpt-5.6-terra',
+        dataSourceCount: 1,
+        eventCount: 1,
+      },
+      lanes: [],
+      nodes: [],
+      edges: [],
+      events: [],
+      generatedAt: '2026-08-18T10:00:12Z',
+    });
     vi.mocked(analysisApi.triggerMarketReview).mockResolvedValue({ status: 'accepted', message: '已提交', sendNotification: false, region: 'cn' });
   });
 
@@ -294,14 +315,107 @@ describe('mobile lite pages', () => {
         status: 'processing',
         progress: 68,
         reportType: 'detailed',
-        modelName: 'codex_cli',
+        modelName: 'gpt-5.6-sol',
         createdAt: '2026-08-18T10:00:00Z',
       }],
     });
 
     renderPage(<MobileAnalysisPage />, '/analysis?code=159611');
 
-    expect(await screen.findByText(/ChatGPT Plus · Codex/)).toBeInTheDocument();
+    expect(await screen.findByText(/gpt-5.6-sol/)).toBeInTheDocument();
+    expect(screen.getByText('多维分析')).toBeInTheDocument();
+    expect(screen.getByText('技术趋势')).toBeInTheDocument();
+    expect(screen.getByText('多空研判')).toBeInTheDocument();
+    expect(screen.getByText('建议报告')).toBeInTheDocument();
+    await waitFor(() => expect(analysisApi.getTaskFlow).toHaveBeenCalledWith('task-codex'));
+  });
+
+  it('turns a completed analysis into an expandable funnel and final recommendation', async () => {
+    vi.mocked(analysisApi.getStatus).mockResolvedValue({
+      taskId: 'task-1',
+      status: 'completed',
+      progress: 100,
+      result: {
+        queryId: 'query-12',
+        stockCode: '002648',
+        stockName: '卫星化学',
+        createdAt: '2026-08-18T10:05:00Z',
+        report: {
+          meta: {
+            id: 12,
+            queryId: 'query-12',
+            stockCode: '002648',
+            stockName: '卫星化学',
+            reportType: 'detailed',
+            createdAt: '2026-08-18T10:05:00Z',
+            modelUsed: 'gpt-5.6-terra',
+          },
+          summary: {
+            analysisSummary: '趋势偏多，但量能仍需进一步确认。',
+            operationAdvice: '持有观察',
+            action: 'hold',
+            trendPrediction: '偏多',
+            sentimentScore: 73,
+          },
+          details: {
+            rawResult: {
+              confidenceLevel: '中',
+              technicalAnalysis: '均线保持多头排列，价格位于 MA5 附近。',
+              volumeAnalysis: '成交量温和放大，尚未出现过热。',
+              fundamentalAnalysis: '盈利保持增长，但估值处于中等区间。',
+              newsSummary: '近期公告和新闻整体中性。',
+              sectorPosition: '化工板块强度位于市场前列。',
+              dashboard: {
+                dataPerspective: {
+                  chipStructure: { chipHealth: '健康', profitRatio: 65.4, concentration: 8.5 },
+                },
+                intelligence: {
+                  positiveCatalysts: ['行业景气改善'],
+                  riskAlerts: ['量能不足可能导致突破失败'],
+                },
+                signalAttribution: {
+                  technicalIndicators: 82,
+                  fundamentals: 68,
+                  newsSentiment: 55,
+                  marketConditions: 76,
+                  strongestBullishSignal: '均线多头排列',
+                  strongestBearishSignal: '突破量能仍不足',
+                },
+              },
+            },
+            analysisContextPackOverview: {
+              packVersion: 'v1',
+              subject: { code: '002648', stockName: '卫星化学' },
+              createdAt: '2026-08-18T10:05:00Z',
+              blocks: [
+                { key: 'technical', label: '技术', status: 'available', source: 'Tushare', warnings: [], missingReasons: [] },
+                { key: 'news', label: '新闻', status: 'available', source: 'AkShare', warnings: [], missingReasons: [] },
+              ],
+              counts: { available: 2, missing: 0, notSupported: 0, fallback: 0, stale: 0, estimated: 0, partial: 0, fetchFailed: 0 },
+              dataQuality: { overallScore: 95, level: 'good', blockScores: {}, limitations: [] },
+              warnings: [],
+              metadata: {},
+            },
+          },
+        },
+      },
+    });
+
+    renderPage(<><MobileAnalysisPage /><LocationProbe /></>, '/analysis?code=002648');
+    fireEvent.click(screen.getByRole('button', { name: '分析' }));
+
+    expect(await screen.findByText('持有观察')).toBeInTheDocument();
+    expect(screen.getByText('数据质量 95')).toBeInTheDocument();
+    expect(screen.getByText('均线多头排列')).toBeInTheDocument();
+    expect(screen.getByText('突破量能仍不足')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('技术趋势').closest('button')!);
+    const detail = screen.getByText('技术趋势结果').closest('#analysis-dimension-detail') as HTMLElement;
+    expect(detail).toBeInTheDocument();
+    expect(within(detail).getByText('均线保持多头排列，价格位于 MA5 附近。')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '查看完整报告' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/reports?id=12');
   });
 
   it('starts a screening stock analysis from URL parameters', async () => {
@@ -356,7 +470,7 @@ describe('mobile lite pages', () => {
 
     renderPage(<><MobileAnalysisPage /><LocationProbe /></>, '/analysis');
 
-    expect(await screen.findByRole('heading', { name: '分析报告', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '历史报告', level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '分析进度' })).not.toBeInTheDocument();
     expect(screen.getByText('趋势保持稳定，等待新的量能信号。')).toHaveClass('line-clamp-1');
     expect(screen.getByText('持有')).toHaveClass('text-cyan');
@@ -367,7 +481,9 @@ describe('mobile lite pages', () => {
   it('removes reports from the mobile bottom navigation', () => {
     renderPage(<MobileLiteShell><div /></MobileLiteShell>);
 
-    expect(screen.getByRole('button', { name: /切换主题|Toggle theme/ })).toBeInTheDocument();
+    const themeButton = screen.getByRole('button', { name: /切换主题|Toggle theme/ });
+    fireEvent.click(themeButton);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     const navigation = screen.getByRole('navigation');
     expect(within(navigation).getAllByRole('link')).toHaveLength(4);
     expect(within(navigation).queryByRole('link', { name: '报告' })).not.toBeInTheDocument();
