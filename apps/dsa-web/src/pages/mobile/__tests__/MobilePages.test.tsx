@@ -282,6 +282,28 @@ describe('mobile lite pages', () => {
     expect(screen.getByText('新宙邦 因服务重启中断，请重新提交分析。')).toBeInTheDocument();
   });
 
+  it('shows the current model in the active analysis row', async () => {
+    vi.mocked(analysisApi.getTasks).mockResolvedValue({
+      total: 1,
+      pending: 0,
+      processing: 1,
+      tasks: [{
+        taskId: 'task-codex',
+        stockCode: '159611',
+        stockName: '电力ETF',
+        status: 'processing',
+        progress: 68,
+        reportType: 'detailed',
+        modelName: 'codex_cli',
+        createdAt: '2026-08-18T10:00:00Z',
+      }],
+    });
+
+    renderPage(<MobileAnalysisPage />, '/analysis?code=159611');
+
+    expect(await screen.findByText(/ChatGPT Plus · Codex/)).toBeInTheDocument();
+  });
+
   it('starts a screening stock analysis from URL parameters', async () => {
     renderPage(
       <><MobileAnalysisPage /><LocationProbe /></>,
@@ -345,6 +367,7 @@ describe('mobile lite pages', () => {
   it('removes reports from the mobile bottom navigation', () => {
     renderPage(<MobileLiteShell><div /></MobileLiteShell>);
 
+    expect(screen.getByRole('button', { name: /切换主题|Toggle theme/ })).toBeInTheDocument();
     const navigation = screen.getByRole('navigation');
     expect(within(navigation).getAllByRole('link')).toHaveLength(4);
     expect(within(navigation).queryByRole('link', { name: '报告' })).not.toBeInTheDocument();

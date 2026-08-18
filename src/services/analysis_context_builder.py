@@ -289,6 +289,7 @@ def _build_technical_block(
     has_realtime_overlay = explicit_intraday_overlay or _has_realtime_overlay(
         artifacts.enhanced_context
     )
+    overlay_source = _realtime_overlay_source(artifacts.enhanced_context)
     warnings = [_REALTIME_OVERLAY_WARNING] if has_realtime_overlay else []
     block_status = (
         ContextFieldStatus.PARTIAL
@@ -306,20 +307,20 @@ def _build_technical_block(
         items["intraday_overlay"] = AnalysisContextItem(
             status=ContextFieldStatus.ESTIMATED,
             value=(artifacts.enhanced_context or {}).get("today"),
+            source=overlay_source,
             warnings=list(warnings),
         )
 
     return (
         AnalysisContextBlock(
             status=block_status,
+            source=overlay_source,
             items=items,
             warnings=warnings,
             metadata={
                 key: value
                 for key, value in {
-                    "overlay_source": _realtime_overlay_source(
-                        artifacts.enhanced_context
-                    ),
+                    "overlay_source": overlay_source,
                     "is_partial_bar": _today_metadata_value(
                         artifacts.enhanced_context, "is_partial_bar", "isPartialBar"
                     ),

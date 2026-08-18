@@ -11,6 +11,13 @@ import MobileReportsPage from './MobileReportsPage';
 const isActiveTask = (task: TaskInfo) => task.status === 'pending' || task.status === 'processing';
 const isActiveTaskStatus = (task: TaskStatus) => task.status === 'pending' || task.status === 'processing';
 
+const getModelDisplayName = (modelName?: string) => {
+  if (!modelName) return null;
+  if (modelName === 'codex_cli') return 'ChatGPT Plus · Codex';
+  if (modelName.startsWith('deepseek/')) return modelName.replace('deepseek/', 'DeepSeek · ');
+  return modelName;
+};
+
 const getTaskFailureMessage = (stockCode: string, error?: string) => {
   if (error?.includes('LLM returned empty response')) {
     return `${stockCode} 分析失败：AI 模型未返回有效内容，请稍后重新分析。`;
@@ -229,6 +236,9 @@ const MobileAnalysisPage = () => {
                     <strong className="truncate text-sm text-foreground">{task.stockName || (task.stockCode === 'MARKET' ? 'A 股大盘复盘' : task.stockCode)}</strong>
                     <span className="text-xs tabular-nums text-secondary-text">{task.progress || 0}%</span>
                   </div>
+                  {getModelDisplayName(task.modelName) ? (
+                    <p className="mt-1 truncate text-xs text-secondary-text">模型 · {getModelDisplayName(task.modelName)}</p>
+                  ) : null}
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-hover">
                     <div className="h-full bg-cyan transition-[width]" style={{ width: `${Math.max(2, task.progress || 0)}%` }} />
                   </div>

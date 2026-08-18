@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- [改进] 移动端分析进度展示本次任务请求的生成模型，任务完成后以报告记录的实际模型为准
+- [改进] 本地 CLI 生成后端支持仅作用于子进程的无凭据 loopback HTTPS 代理，不影响数据源和 LiteLLM 回退链路
+- [改进] 盘中技术数据改为展示实时叠加来源和“盘中估算”说明，不再把正常的未收盘状态笼统提示为数据不完整
+- [改进] Mobile Lite 使用独立应用入口并在构建门禁中禁止完整产品页面 chunk，减少移动端发布体积
+- [新功能] Mobile Lite 补齐独立 PWA Service Worker、PNG/maskable 图标与版本化静态缓存，安装到主屏幕后以无浏览器工具栏的独立窗口运行
+- [改进] 前端哈希资源启用一年 immutable 缓存，HTML、构建信息、Manifest 与 Service Worker 保持重新验证
+- [新功能] Mobile Lite 顶部提供浅色、深色和跟随系统三种主题切换，首次访问默认跟随设备外观
 - [修复] 统一选股热点、选股结果与分析 API 的来源契约，避免移动端带入股票后提交分析返回 422
 - [chore] Mobile Lite 构建改为脚本显式注入编译开关并校验真实构建元数据，同时加入 CI 与 Docker profile 门禁
 - [修复] Tushare 默认端点切换为 HTTPS，自定义明文 HTTP 端点必须通过显式危险开关启用

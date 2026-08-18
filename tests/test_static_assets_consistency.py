@@ -200,10 +200,32 @@ def test_existing_asset_is_served_from_explicit_assets_route(tmp_path: Path) -> 
     assert js_response.status_code == 200
     assert js_response.text == "console.log('ok')"
     assert js_response.headers["content-type"].startswith("text/javascript")
+    assert js_response.headers["cache-control"] == "public, max-age=31536000, immutable"
 
     assert css_response.status_code == 200
     assert css_response.text == "body{color:#fff}"
     assert css_response.headers["content-type"].startswith("text/css")
+    assert css_response.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_service_worker_and_manifest_are_revalidated(tmp_path: Path) -> None:
+    from api.app import create_app
+
+    static_dir = tmp_path / "static"
+    assets_dir = static_dir / "assets"
+    assets_dir.mkdir(parents=True)
+    (assets_dir / "index-abc.js").write_text("// ok", encoding="utf-8")
+    (assets_dir / "index-abc.css").write_text("/* ok */", encoding="utf-8")
+    (static_dir / "sw.js").write_text("// sw", encoding="utf-8")
+    (static_dir / "manifest.webmanifest").write_text("{}", encoding="utf-8")
+    _write_index(static_dir, _vite_index("index-abc.js", "index-abc.css"))
+
+    client = TestClient(create_app(static_dir=static_dir))
+
+    for path in ("/sw.js", "/manifest.webmanifest"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache"
 
 
 def test_existing_js_asset_overrides_bad_system_mime_mapping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

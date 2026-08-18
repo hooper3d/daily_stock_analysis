@@ -337,6 +337,7 @@ class TaskStatus(BaseModel):
         description="请求的分析阶段；无持久化字段的历史 DB fallback 可能为空",
     )
     skills: Optional[List[str]] = Field(None, description="本次任务使用的策略 skill ID 列表")
+    model_name: Optional[str] = Field(None, description="本次任务请求或实际使用的生成模型")
     
     model_config = ConfigDict(json_schema_extra={
         "example": {
@@ -382,6 +383,7 @@ class TaskInfo(BaseModel):
     )
     analysis_phase: AnalysisPhase = Field("auto", description="请求的分析阶段")
     skills: Optional[List[str]] = Field(None, description="本次任务使用的策略 skill ID 列表")
+    model_name: Optional[str] = Field(None, description="本次任务请求或实际使用的生成模型")
     region: Optional[str] = Field(
         None,
         description="大盘复盘任务实际执行的 canonical 市场范围",

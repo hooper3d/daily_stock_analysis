@@ -57,6 +57,7 @@ from api.v1.schemas.run_flow import RunFlowSnapshot
 from data_provider.base import canonical_stock_code, normalize_stock_code
 from src.data.stock_index_loader import resolve_index_stock_code
 from src.config import Config
+from src.llm.backend_registry import LITELLM_BACKEND_ID, resolve_generation_backend_id
 from src.core.market_review_lock import (
     MarketReviewExecutionLock as _MarketReviewExecutionLock,
     market_review_lock_path,
@@ -111,6 +112,13 @@ def _get_task_trace_id(task: Any) -> Optional[str]:
     if isinstance(task_id, str) and task_id.strip():
         return task_id
     return None
+
+
+def _get_task_model_name(config: Config) -> str:
+    backend_id = resolve_generation_backend_id(config)
+    if backend_id == LITELLM_BACKEND_ID:
+        return str(getattr(config, "litellm_model", None) or LITELLM_BACKEND_ID)
+    return backend_id
 
 
 def _market_review_lock_path(config: Config) -> Path:
@@ -399,6 +407,9 @@ def _handle_async_analysis_batch(
         force_refresh=request.force_refresh,
         notify=notify,
     )
+    model_name = _get_task_model_name(config)
+    if model_name != LITELLM_BACKEND_ID:
+        submit_kwargs["model_name"] = model_name
     if report_language:
         submit_kwargs["report_language"] = report_language
     if skills is not None:
@@ -681,6 +692,7 @@ def get_task_list(
             selection_source=t.selection_source,
             analysis_phase=t.analysis_phase,
             skills=getattr(t, "skills", None),
+            model_name=getattr(t, "model_name", None),
             region=t.region,
         )
         for t in all_tasks
@@ -1131,6 +1143,7 @@ def get_analysis_status(task_id: str) -> TaskStatus:
                 selection_source=task.selection_source,
                 analysis_phase=task.analysis_phase,
                 skills=getattr(task, "skills", None),
+                model_name=getattr(task, "model_name", None),
             )
         completed_without_result_task = task
     

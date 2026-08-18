@@ -146,7 +146,7 @@ describe('AnalysisContextSummary', () => {
     expect(screen.getByText('行情')).toBeInTheDocument();
     expect(screen.getByText('来源: mock_quote')).toBeVisible();
     expect(screen.getByText('告警:')).toBeInTheDocument();
-    expect(screen.getByText(/intraday_realtime_overlay/)).toBeInTheDocument();
+    expect(screen.getByText(/盘中实时数据叠加/)).toBeInTheDocument();
     expect(screen.getByText('数据限制:')).toBeInTheDocument();
     expect(screen.getByText(/基本面：抓取失败/)).toBeInTheDocument();
     expect(screen.getByText(/news_provider_timeout/)).toBeInTheDocument();
@@ -222,6 +222,49 @@ describe('AnalysisContextSummary', () => {
     expect(screen.getByText(/基本面是否进入本次分析以当前状态为准/)).toBeInTheDocument();
     expect(screen.getByText(/诊断码: fundamental_source_chain_missing/)).toBeInTheDocument();
     expect(screen.queryByText(/本次分析未使用基本面数据/)).not.toBeInTheDocument();
+  });
+
+  it('explains an intraday technical overlay as an estimate with its source', () => {
+    const intradayOverview: AnalysisContextPackOverview = {
+      ...overview,
+      blocks: [{
+        key: 'technical',
+        label: '技术',
+        status: 'partial',
+        source: 'realtime:tushare',
+        warnings: ['intraday_realtime_overlay'],
+        missingReasons: [],
+      }],
+      counts: {
+        available: 0,
+        missing: 0,
+        notSupported: 0,
+        fallback: 0,
+        stale: 0,
+        estimated: 0,
+        partial: 1,
+        fetchFailed: 0,
+      },
+      dataQuality: {
+        overallScore: 95,
+        level: 'good',
+        blockScores: { technical: 75 },
+        limitations: ['technical: partial'],
+      },
+      warnings: ['intraday_realtime_overlay'],
+    };
+
+    render(<AnalysisContextSummary overview={intradayOverview} />);
+    fireEvent.click(screen.getAllByText('输入数据块')[0]);
+
+    const technicalBlock = screen.getByText('技术').closest('.home-subpanel');
+    expect(technicalBlock).not.toBeNull();
+    const technical = within(technicalBlock as HTMLElement);
+    expect(technical.getByText('来源: realtime:tushare')).toBeInTheDocument();
+    expect(technical.getByText('盘中估算')).toBeInTheDocument();
+    expect(technical.getByText(/今日K线尚未收盘/)).toBeInTheDocument();
+    expect(screen.getAllByText(/盘中实时数据叠加/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/技术：盘中估算/)).toBeInTheDocument();
   });
 
   it('uses status guidance for unknown reason codes without adding another field', () => {

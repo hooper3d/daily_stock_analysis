@@ -86,6 +86,7 @@ class TaskInfo:
     portfolio_context: Optional[Dict[str, Any]] = None
     skills: Optional[List[str]] = None
     report_language: Optional[str] = None
+    model_name: Optional[str] = None
     trace_id: Optional[str] = None
     region: Optional[str] = None
     flow_events: List[Dict[str, Any]] = field(default_factory=list)
@@ -109,6 +110,7 @@ class TaskInfo:
             "original_query": self.original_query,
             "selection_source": self.selection_source,
             "skills": self.skills,
+            "model_name": self.model_name,
         }
         if self.region is not None:
             payload["region"] = self.region
@@ -160,6 +162,7 @@ class TaskInfo:
             portfolio_context=dict(self.portfolio_context) if isinstance(self.portfolio_context, dict) else None,
             skills=list(self.skills) if self.skills is not None else None,
             report_language=self.report_language,
+            model_name=self.model_name,
             trace_id=self.trace_id or self.task_id,
             region=self.region,
             flow_events=copy.deepcopy(self.flow_events),
@@ -441,6 +444,7 @@ class AnalysisTaskQueue:
         force_refresh: bool = False,
         skills: Optional[List[str]] = None,
         report_language: Optional[str] = None,
+        model_name: Optional[str] = None,
     ) -> TaskInfo:
         """
         Submit a single analysis task.
@@ -476,6 +480,7 @@ class AnalysisTaskQueue:
             force_refresh=force_refresh,
             skills=skills,
             report_language=report_language,
+            model_name=model_name,
         )
         if duplicates:
             raise duplicates[0]
@@ -495,6 +500,7 @@ class AnalysisTaskQueue:
         notify: bool = True,
         skills: Optional[List[str]] = None,
         report_language: Optional[str] = None,
+        model_name: Optional[str] = None,
     ) -> Tuple[List[TaskInfo], List[DuplicateTaskError]]:
         """
         Submit analysis tasks in batch.
@@ -538,6 +544,7 @@ class AnalysisTaskQueue:
                     portfolio_context=dict(portfolio_context) if isinstance(portfolio_context, dict) else None,
                     skills=task_skills,
                     report_language=report_language,
+                    model_name=model_name,
                 )
                 self._tasks[task_id] = task_info
                 self._analyzing_stocks[dedupe_key] = task_id
@@ -874,6 +881,11 @@ class AnalysisTaskQueue:
                         task.result = result
                         task.message = "分析完成"
                         task.stock_name = result.get("stock_name", task.stock_name)
+                        report = result.get("report")
+                        if isinstance(report, dict):
+                            meta = report.get("meta")
+                            if isinstance(meta, dict) and meta.get("model_used"):
+                                task.model_name = str(meta["model_used"])
                         
                         # 从分析中集合移除
                         dedupe_key = _dedupe_stock_code_key(task.stock_code)

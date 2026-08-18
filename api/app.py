@@ -64,6 +64,15 @@ _FRONTEND_INDEX_NO_CACHE_HEADERS = {
     "Pragma": "no-cache",
     "Expires": "0",
 }
+_FRONTEND_IMMUTABLE_ASSET_HEADERS = {
+    "Cache-Control": "public, max-age=31536000, immutable",
+}
+_FRONTEND_REVALIDATE_FILES = frozenset({
+    "build-info.json",
+    "manifest.webmanifest",
+    "sw.js",
+})
+_FRONTEND_REVALIDATE_HEADERS = {"Cache-Control": "no-cache"}
 
 
 def _frontend_index_response(static_dir: Path) -> FileResponse:
@@ -552,7 +561,9 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
                 )
             if file_path.is_file():
                 relative_path = file_path.relative_to(assets_root).as_posix()
-                return await assets_static_files.get_response(relative_path, request.scope)
+                response = await assets_static_files.get_response(relative_path, request.scope)
+                response.headers.update(_FRONTEND_IMMUTABLE_ASSET_HEADERS)
+                return response
             return Response(
                 content="asset not found",
                 status_code=404,
@@ -586,7 +597,12 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
                 # Issue #520: Explicitly resolve MIME type to avoid
                 # browsers rejecting JS modules served as text/plain.
                 content_type = _frontend_asset_media_type(str(file_path))
-                return FileResponse(file_path, media_type=content_type)
+                headers = (
+                    _FRONTEND_REVALIDATE_HEADERS
+                    if file_path.name in _FRONTEND_REVALIDATE_FILES
+                    else None
+                )
+                return FileResponse(file_path, media_type=content_type, headers=headers)
 
             return _frontend_index_response(static_dir)
     

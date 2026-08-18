@@ -4,6 +4,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { useUiLanguage } from '../../contexts/UiLanguageContext';
 import { cn } from '../../utils/cn';
+import { ThemeToggle } from '../theme/ThemeToggle';
 
 type MobileLiteShellProps = {
   children?: React.ReactNode;
@@ -37,16 +38,23 @@ export const MobileLiteShell: React.FC<MobileLiteShellProps> = ({ children }) =>
             <BarChart3 className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>{PAGE_TITLES[location.pathname] || 'A股分析'}</span>
           </div>
-          {authEnabled ? (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-secondary-text transition-colors hover:bg-hover hover:text-foreground"
-              aria-label={t('layout.logout')}
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
-          ) : null}
+          <div className="flex items-center gap-1">
+            <ThemeToggle
+              iconOnly
+              triggerClassName="inline-flex h-9 w-9 items-center justify-center rounded-md text-secondary-text transition-colors hover:bg-hover hover:text-foreground"
+              triggerActiveClassName="bg-hover text-foreground"
+            />
+            {authEnabled ? (
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-md text-secondary-text transition-colors hover:bg-hover hover:text-foreground"
+                aria-label={t('layout.logout')}
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </div>
       </header>
 

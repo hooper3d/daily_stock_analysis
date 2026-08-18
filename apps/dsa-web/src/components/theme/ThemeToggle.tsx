@@ -33,6 +33,7 @@ function resolveThemeLabel(theme: string | undefined, t: (key: UiTextKey) => str
 interface ThemeToggleProps {
   variant?: ThemeToggleVariant;
   collapsed?: boolean;
+  iconOnly?: boolean;
   wrapperClassName?: string;
   triggerClassName?: string;
   triggerActiveClassName?: string;
@@ -43,6 +44,7 @@ interface ThemeToggleProps {
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   variant = 'default',
   collapsed = false,
+  iconOnly = false,
   wrapperClassName,
   triggerClassName,
   triggerActiveClassName,
@@ -103,7 +105,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           <span className={labelClassName}>{t('theme.theme')}</span>
         ) : isNavVariant ? (
           collapsed ? null : <span className="truncate text-[1.02rem] font-medium">{t('theme.theme')}</span>
-        ) : (
+        ) : iconOnly ? null : (
           <span className="hidden sm:inline">{resolveThemeLabel(activeTheme, t)}</span>
         )}
       </button>

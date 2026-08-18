@@ -3631,7 +3631,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
 
         mock_task_queue.unsubscribe.assert_called_once_with(never_queue)
 
-    def test_get_task_list_includes_analysis_phase_and_skills(self) -> None:
+    def test_get_task_list_includes_analysis_phase_skills_and_model_name(self) -> None:
         if get_task_list is None:
             self.skipTest("analysis endpoint helpers unavailable in this environment")
 
@@ -3652,6 +3652,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
             selection_source="manual",
             analysis_phase="postmarket",
             skills=["growth_quality"],
+            model_name="codex_cli",
             region=None,
         )
         queue = MagicMock()
@@ -3669,6 +3670,7 @@ class AnalysisApiContractTestCase(unittest.TestCase):
 
         self.assertEqual(response.tasks[0].analysis_phase, "postmarket")
         self.assertEqual(response.tasks[0].skills, ["growth_quality"])
+        self.assertEqual(response.tasks[0].model_name, "codex_cli")
 
 
 class BatchTaskQueueContractTestCase(unittest.TestCase):

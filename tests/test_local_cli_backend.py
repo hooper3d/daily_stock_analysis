@@ -1421,6 +1421,26 @@ def test_env_allowlist_and_denylist(monkeypatch) -> None:
     assert "AUTHORIZATION" not in child_env
 
 
+@pytest.mark.parametrize(
+    ("proxy", "expected"),
+    [
+        ("http://127.0.0.1:10808", "http://127.0.0.1:10808"),
+        ("http://localhost:10808", "http://localhost:10808"),
+        ("http://user:secret@127.0.0.1:10808", None),
+        ("http://proxy.example.com:8080", None),
+    ],
+)
+def test_local_cli_https_proxy_only_allows_credential_free_loopback(proxy, expected) -> None:
+    child_env = build_local_cli_env({
+        "PATH": "/bin",
+        "LOCAL_CLI_HTTPS_PROXY": proxy,
+        "HTTPS_PROXY": "http://should-not-leak.example:8080",
+    })
+
+    assert child_env.get("HTTPS_PROXY") == expected
+    assert "LOCAL_CLI_HTTPS_PROXY" not in child_env
+
+
 def test_env_allowlist_preserves_windows_runtime_context() -> None:
     source = {
         "Path": r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps",

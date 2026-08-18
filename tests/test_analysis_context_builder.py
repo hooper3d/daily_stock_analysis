@@ -306,8 +306,10 @@ def test_technical_missing_and_realtime_overlay_statuses_are_explicit() -> None:
     block = pack.blocks["technical"]
 
     assert block.status == ContextFieldStatus.PARTIAL
+    assert block.source == "realtime:akshare_em"
     assert block.items["trend_result"].status == ContextFieldStatus.AVAILABLE
     assert block.items["intraday_overlay"].status == ContextFieldStatus.ESTIMATED
+    assert block.items["intraday_overlay"].source == "realtime:akshare_em"
     assert "intraday_realtime_overlay" in block.warnings
     assert "intraday_realtime_overlay" in pack.data_quality.warnings
 

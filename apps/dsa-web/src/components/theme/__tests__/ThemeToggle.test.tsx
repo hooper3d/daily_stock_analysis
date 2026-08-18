@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from '../ThemeProvider';
 import { ThemeToggle } from '../ThemeToggle';
 
@@ -19,6 +19,10 @@ beforeAll(() => {
   });
 });
 
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
 describe('ThemeToggle', () => {
   it('opens the theme menu and shows all theme modes', async () => {
     render(
@@ -32,6 +36,6 @@ describe('ThemeToggle', () => {
     expect(await screen.findByRole('menu', { name: '主题模式' })).toBeInTheDocument();
     expect(screen.getByRole('menuitemradio', { name: '浅色' })).toBeInTheDocument();
     expect(screen.getByRole('menuitemradio', { name: '深色' })).toBeInTheDocument();
-    expect(screen.getByRole('menuitemradio', { name: '跟随系统' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: '跟随系统' })).toHaveAttribute('aria-checked', 'true');
   });
 });

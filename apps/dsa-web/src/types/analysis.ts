@@ -472,6 +472,7 @@ export interface TaskStatus {
   selectionSource?: string;
   analysisPhase?: AnalysisPhase | null;
   skills?: string[];
+  modelName?: string;
 }
 
 /** Task details used by task list and SSE events */
@@ -492,6 +493,7 @@ export interface TaskInfo {
   selectionSource?: string;
   analysisPhase?: AnalysisPhase;
   skills?: string[];
+  modelName?: string;
   region?: string;
 }
 

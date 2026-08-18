@@ -96,6 +96,7 @@ const TEXT = {
     limitations: '数据限制',
     newsResultCount: '新闻结果数',
     triggerSource: '触发来源',
+    intradayEstimate: '盘中估算',
     qualityLevel: {
       good: '良好',
       usable: '可用',
@@ -128,6 +129,7 @@ const TEXT = {
     limitations: 'Data Limitations',
     newsResultCount: 'News Results',
     triggerSource: 'Trigger',
+    intradayEstimate: 'Intraday estimate',
     qualityLevel: {
       good: 'Good',
       usable: 'Usable',
@@ -160,6 +162,7 @@ const TEXT = {
     limitations: '데이터 한계',
     newsResultCount: '뉴스 결과 수',
     triggerSource: '트리거',
+    intradayEstimate: '장중 추정',
     qualityLevel: {
       good: '양호',
       usable: '사용 가능',
@@ -178,6 +181,20 @@ const TEXT = {
     },
   },
 } as const;
+
+const INTRADAY_OVERLAY_WARNING = 'intraday_realtime_overlay';
+
+const WARNING_LABELS: Record<ReportLanguage, Record<string, string>> = {
+  zh: { [INTRADAY_OVERLAY_WARNING]: '盘中实时数据叠加' },
+  en: { [INTRADAY_OVERLAY_WARNING]: 'Intraday real-time data overlay' },
+  ko: { [INTRADAY_OVERLAY_WARNING]: '장중 실시간 데이터 반영' },
+};
+
+const INTRADAY_OVERLAY_GUIDANCE: Record<ReportLanguage, string> = {
+  zh: '今日K线尚未收盘，技术指标基于完整历史日线叠加实时行情计算；收盘前价格、成交量和均线可能变化',
+  en: 'Today\'s bar is not closed. Technical indicators combine completed daily bars with real-time quotes, so price, volume, and moving averages may change before the close',
+  ko: '오늘 일봉이 아직 마감되지 않았습니다. 기술 지표는 완료된 일봉에 실시간 시세를 반영하므로 종가 전 가격, 거래량, 이동평균이 바뀔 수 있습니다',
+};
 
 const MISSING_REASON_LABELS: Record<ReportLanguage, Record<string, string>> = {
   zh: {
@@ -307,9 +324,22 @@ const formatLimitation = (
   }
 
   const label = BLOCK_LABELS[language][key] || key;
+  if (key === 'technical' && status === 'partial') {
+    return language === 'zh'
+      ? `${label}：${text.intradayEstimate}`
+      : `${label}: ${text.intradayEstimate}`;
+  }
   const statusLabel = (text.status as Record<string, string>)[status] || status;
   return language === 'zh' ? `${label}：${statusLabel}` : `${label}: ${statusLabel}`;
 };
+
+const hasIntradayOverlay = (block: AnalysisContextPackOverview['blocks'][number]) => (
+  block.key === 'technical' && block.warnings?.includes(INTRADAY_OVERLAY_WARNING)
+);
+
+const formatWarning = (warning: string, language: ReportLanguage) => (
+  WARNING_LABELS[language][warning] || warning
+);
 
 const formatMissingReason = (
   reason: string,
@@ -452,7 +482,7 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
           {overview.warnings?.length ? (
             <div className="mb-3 home-subpanel p-3 text-xs leading-5 text-warning">
               <span className="font-medium">{text.warnings}: </span>
-              {overview.warnings.join(', ')}
+              {overview.warnings.map((warning) => formatWarning(warning, reportLanguage)).join(', ')}
             </div>
           ) : null}
 
@@ -461,6 +491,7 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
               const style = STATUS_STYLE[block.status] || STATUS_STYLE.missing;
               const coverageItems = Object.entries(block.coverage || {});
               const hasMissingReasons = Boolean(block.missingReasons?.length);
+              const intradayOverlay = hasIntradayOverlay(block);
               const detail = hasMissingReasons
                 ? block.missingReasons
                   ?.map((reason) => formatMissingReason(
@@ -469,7 +500,12 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
                     block.status,
                   ))
                   .join('; ')
-                : STATUS_FALLBACK_GUIDANCE[reportLanguage][block.status];
+                : intradayOverlay
+                  ? INTRADAY_OVERLAY_GUIDANCE[reportLanguage]
+                  : STATUS_FALLBACK_GUIDANCE[reportLanguage][block.status];
+              const statusLabel = intradayOverlay
+                ? text.intradayEstimate
+                : text.status[block.status] || block.status;
               return (
                 <div key={block.key} className="analysis-context-block home-subpanel p-3">
                   <div className="flex items-start justify-between gap-3">
@@ -481,13 +517,13 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
                     </div>
                     <Badge variant={style.variant} className="shrink-0 gap-1.5 shadow-none">
                       <StatusDot tone={style.tone} className="h-1.5 w-1.5" />
-                      {text.status[block.status] || block.status}
+                      {statusLabel}
                     </Badge>
                   </div>
 
                   {block.warnings?.length ? (
                     <p className="mt-2 text-xs leading-5 text-warning">
-                      {text.warnings}: {block.warnings.join(', ')}
+                      {text.warnings}: {block.warnings.map((warning) => formatWarning(warning, reportLanguage)).join(', ')}
                     </p>
                   ) : null}
                   {coverageItems.length ? (

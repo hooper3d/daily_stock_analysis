@@ -626,7 +626,34 @@ def build_local_cli_env(source: Optional[Mapping[str, str]] = None) -> Dict[str,
         if not allowed or _is_sensitive_env_name(upper):
             continue
         child_env[key] = value
+    proxy = _safe_local_cli_https_proxy(source_env.get("LOCAL_CLI_HTTPS_PROXY"))
+    if proxy:
+        child_env["HTTPS_PROXY"] = proxy
     return child_env
+
+
+def _safe_local_cli_https_proxy(value: Optional[str]) -> str:
+    """Allow a credential-free loopback HTTP proxy for local CLI traffic."""
+    candidate = str(value or "").strip()
+    if not candidate:
+        return ""
+    try:
+        parsed = urlsplit(candidate)
+        port = parsed.port
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname not in {"127.0.0.1", "::1", "localhost"}
+        or port is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in {"", "/"}
+    ):
+        return ""
+    return candidate
 
 
 def _popen_session_kwargs() -> Dict[str, Any]:
