@@ -41,7 +41,7 @@ describe('ReportOverview', () => {
 
     const badge = screen.getByTestId('report-data-quality');
     expect(badge).toBeVisible();
-    expect(badge).toHaveTextContent('数据质量91/100 · 良好');
+    expect(badge).toHaveTextContent('输入可用度91/100 · 良好');
     expect(screen.getByTestId('report-data-quality-dimensions')).toHaveTextContent(
       '行情技术 96 · 基本面 84 · 资讯公告 88',
     );

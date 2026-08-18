@@ -55,6 +55,7 @@ class TaskStatus(str, Enum):
     PROCESSING = "processing"  # In progress
     COMPLETED = "completed"    # Completed
     FAILED = "failed"          # Failed
+    INTERRUPTED = "interrupted"  # Interrupted by process restart
     CANCEL_REQUESTED = "cancel_requested"  # Cancellation requested
     CANCELLED = "cancelled"    # Cancelled by user/system
 
@@ -112,6 +113,30 @@ class TaskInfo:
         if self.region is not None:
             payload["region"] = self.region
         return payload
+
+    def to_persistence_dict(self) -> Dict[str, Any]:
+        """Return the low-sensitivity task fields stored across restarts."""
+        return {
+            "task_id": self.task_id,
+            "trace_id": self.trace_id or self.task_id,
+            "stock_code": self.stock_code,
+            "stock_name": self.stock_name,
+            "status": self.status.value,
+            "progress": self.progress,
+            "message": self.message,
+            "error": self.error,
+            "report_type": self.report_type,
+            "analysis_phase": self.analysis_phase,
+            "created_at": self.created_at,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+            "original_query": self.original_query,
+            "selection_source": self.selection_source,
+            "query_source": self.query_source,
+            "skills": list(self.skills) if self.skills is not None else None,
+            "report_language": self.report_language,
+            "region": self.region,
+        }
     
     def copy(self) -> 'TaskInfo':
         """Create a shallow copy of the task information."""
@@ -202,9 +227,88 @@ class AnalysisTaskQueue:
         # 任务历史保留数量（内存中）
         self._max_history = 100
         self._max_flow_events_per_task = 200
+        self._task_repository: Optional[Any] = None
+        self._persistence_enabled = False
         
         self._initialized = True
         logger.info(f"[TaskQueue] 初始化完成，最大并发: {max_workers}")
+
+    def enable_persistence(self, repository: Optional[Any] = None) -> None:
+        """Enable durable task state and reconcile work left in-flight by a restart."""
+        with self._data_lock:
+            if self._persistence_enabled:
+                return
+
+        if repository is None:
+            from src.repositories.analysis_task_repo import AnalysisTaskRepository
+
+            repository = AnalysisTaskRepository()
+
+        interrupted = repository.reconcile_inflight(
+            message="任务因服务重启中断",
+            error="服务重启时任务仍在执行，请重新提交分析",
+        )
+        restored_tasks: List[TaskInfo] = []
+        for row in repository.list_recent(limit=self._max_history):
+            try:
+                restored_tasks.append(self._task_from_persistence(row))
+            except (TypeError, ValueError) as exc:
+                logger.warning("[TaskQueue] 忽略非法持久化任务 %r: %s", row.get("task_id"), exc)
+
+        with self._data_lock:
+            if self._persistence_enabled:
+                return
+            self._task_repository = repository
+            for task in restored_tasks:
+                self._tasks.setdefault(task.task_id, task)
+            self._persistence_enabled = True
+
+        if interrupted:
+            logger.warning("[TaskQueue] 服务启动时标记 %s 个遗留任务为 interrupted", interrupted)
+
+    @staticmethod
+    def _task_from_persistence(row: Dict[str, Any]) -> TaskInfo:
+        return TaskInfo(
+            task_id=str(row["task_id"]),
+            trace_id=str(row.get("trace_id") or row["task_id"]),
+            stock_code=str(row["stock_code"]),
+            stock_name=row.get("stock_name"),
+            status=TaskStatus(str(row["status"])),
+            progress=int(row.get("progress") or 0),
+            message=row.get("message"),
+            error=row.get("error"),
+            report_type=str(row.get("report_type") or "detailed"),
+            analysis_phase=str(row.get("analysis_phase") or "auto"),
+            created_at=row.get("created_at") or datetime.now(),
+            started_at=row.get("started_at"),
+            completed_at=row.get("completed_at"),
+            original_query=row.get("original_query"),
+            selection_source=row.get("selection_source"),
+            query_source=str(row.get("query_source") or "api"),
+            skills=list(row["skills"]) if isinstance(row.get("skills"), list) else None,
+            report_language=row.get("report_language"),
+            region=row.get("region"),
+        )
+
+    def _persist_task(self, task: TaskInfo, *, required: bool = False) -> None:
+        repository = self._task_repository
+        if repository is None:
+            return
+        try:
+            repository.upsert(task)
+        except Exception:
+            logger.exception("[TaskQueue] 持久化任务失败: %s", task.task_id)
+            if required:
+                raise
+
+    def _delete_persisted_task(self, task_id: str) -> None:
+        repository = self._task_repository
+        if repository is None:
+            return
+        try:
+            repository.delete(task_id)
+        except Exception:
+            logger.exception("[TaskQueue] 回滚持久化任务失败: %s", task_id)
     
     @property
     def executor(self) -> ThreadPoolExecutor:
@@ -439,6 +543,7 @@ class AnalysisTaskQueue:
                 self._analyzing_stocks[dedupe_key] = task_id
 
                 try:
+                    self._persist_task(task_info, required=True)
                     future = self.executor.submit(
                         self._execute_task,
                         task_id,
@@ -502,9 +607,11 @@ class AnalysisTaskQueue:
                 raise ValueError(f"任务 ID 已存在: {task_id}")
             self._tasks[task_id] = task_info
             try:
+                self._persist_task(task_info, required=True)
                 future = self.executor.submit(self._execute_background_task, task_id, run_task)
             except Exception:
                 del self._tasks[task_id]
+                self._delete_persisted_task(task_id)
                 raise
 
             self._futures[task_id] = future
@@ -524,6 +631,7 @@ class AnalysisTaskQueue:
                 dedupe_key = _dedupe_stock_code_key(task.stock_code)
                 if self._analyzing_stocks.get(dedupe_key) == task_id:
                     del self._analyzing_stocks[dedupe_key]
+            self._delete_persisted_task(task_id)
     
     def get_task(self, task_id: str) -> Optional[TaskInfo]:
         """
@@ -537,7 +645,19 @@ class AnalysisTaskQueue:
         """
         with self._data_lock:
             task = self._tasks.get(task_id)
-            return task.copy() if task else None
+            if task:
+                return task.copy()
+
+        repository = self._task_repository
+        if repository is None:
+            return None
+        row = repository.get(task_id)
+        if row is None:
+            return None
+        task = self._task_from_persistence(row)
+        with self._data_lock:
+            self._tasks.setdefault(task.task_id, task)
+        return task.copy()
 
     def append_task_flow_event(
         self,
@@ -660,6 +780,7 @@ class AnalysisTaskQueue:
 
             task_snapshot = task.copy()
 
+        self._persist_task(task_snapshot)
         self._broadcast_event(event_type, task_snapshot.to_dict())
         return task_snapshot
     
@@ -700,8 +821,10 @@ class AnalysisTaskQueue:
             task.started_at = datetime.now()
             task.message = "正在分析中..."
             task.progress = 10
-        
-        self._broadcast_event("task_started", task.to_dict())
+            task_snapshot = task.copy()
+
+        self._persist_task(task_snapshot)
+        self._broadcast_event("task_started", task_snapshot.to_dict())
         
         try:
             # 导入分析服务（延迟导入避免循环依赖）
@@ -756,8 +879,10 @@ class AnalysisTaskQueue:
                         dedupe_key = _dedupe_stock_code_key(task.stock_code)
                         if dedupe_key in self._analyzing_stocks:
                             del self._analyzing_stocks[dedupe_key]
-                
-                self._broadcast_event("task_completed", task.to_dict())
+                        task_snapshot = task.copy()
+
+                self._persist_task(task_snapshot)
+                self._broadcast_event("task_completed", task_snapshot.to_dict())
                 logger.info(f"[TaskQueue] 任务完成: {task_id} ({stock_code})")
                 
                 # 清理过期任务
@@ -786,8 +911,10 @@ class AnalysisTaskQueue:
                     dedupe_key = _dedupe_stock_code_key(task.stock_code)
                     if dedupe_key in self._analyzing_stocks:
                         del self._analyzing_stocks[dedupe_key]
-            
-            self._broadcast_event("task_failed", task.to_dict())
+                    task_snapshot = task.copy()
+
+            self._persist_task(task_snapshot)
+            self._broadcast_event("task_failed", task_snapshot.to_dict())
             
             # 清理过期任务
             self._cleanup_old_tasks()
@@ -819,7 +946,10 @@ class AnalysisTaskQueue:
             task.started_at = datetime.now()
             task.message = "任务执行中"
             task.progress = 10
-            self._broadcast_event("task_started", task.to_dict())
+            task_snapshot = task.copy()
+
+        self._persist_task(task_snapshot)
+        self._broadcast_event("task_started", task_snapshot.to_dict())
 
         try:
             diag_token = None
@@ -847,8 +977,10 @@ class AnalysisTaskQueue:
                     task.completed_at = datetime.now()
                     task.result = result
                     task.message = "任务执行完成"
+                    task_snapshot = task.copy()
 
-            self._broadcast_event("task_completed", task.to_dict())
+            self._persist_task(task_snapshot)
+            self._broadcast_event("task_completed", task_snapshot.to_dict())
             logger.info(f"[TaskQueue] 自定义任务完成: {task_id}")
 
             self._cleanup_old_tasks()
@@ -867,9 +999,11 @@ class AnalysisTaskQueue:
                     task.completed_at = datetime.now()
                     task.error = error_msg[:200]
                     task.message = f"任务失败: {error_msg[:80]}"
+                    task_snapshot = task.copy()
 
             if task:
-                self._broadcast_event("task_failed", task.to_dict())
+                self._persist_task(task_snapshot)
+                self._broadcast_event("task_failed", task_snapshot.to_dict())
 
             self._cleanup_old_tasks()
             return None
@@ -890,7 +1024,12 @@ class AnalysisTaskQueue:
             # 按时间排序，删除旧的已完成任务
             completed_tasks = sorted(
                 [t for t in self._tasks.values()
-                 if t.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED)],
+                 if t.status in (
+                     TaskStatus.COMPLETED,
+                     TaskStatus.FAILED,
+                     TaskStatus.INTERRUPTED,
+                     TaskStatus.CANCELLED,
+                 )],
                 key=lambda t: t.created_at
             )
             
@@ -996,6 +1135,7 @@ def get_task_queue() -> AnalysisTaskQueue:
         AnalysisTaskQueue 实例
     """
     queue = AnalysisTaskQueue()
+    queue.enable_persistence()
     try:
         from src.config import get_config
 

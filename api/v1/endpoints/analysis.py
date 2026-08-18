@@ -635,7 +635,7 @@ def trigger_market_review(
 def get_task_list(
     status: Optional[str] = Query(
         None,
-        description="筛选状态：pending, processing, completed, failed, cancel_requested, cancelled（支持逗号分隔多个）"
+        description="筛选状态：pending, processing, completed, failed, interrupted, cancel_requested, cancelled（支持逗号分隔多个）"
     ),
     limit: int = Query(20, description="返回数量限制", ge=1, le=100),
 ) -> TaskListResponse:
@@ -1087,6 +1087,7 @@ def get_analysis_status(task_id: str) -> TaskStatus:
     task_queue = get_task_queue()
     task = task_queue.get_task(task_id)
     
+    completed_without_result_task = None
     if task:
         result: Optional[AnalysisResultResponse] = None
         market_review_report = None
@@ -1109,22 +1110,29 @@ def get_analysis_status(task_id: str) -> TaskStatus:
                         task.task_id,
                     )
 
-        return TaskStatus(
-            task_id=task.task_id,
-            trace_id=_get_task_trace_id(task),
-            status=task.status.value,
-            progress=task.progress,
-            result=result,
-            market_review_report=market_review_report,
-            market_review_payload=market_review_payload,
-            region=task.region,
-            error=task.error,
-            stock_name=task.stock_name,
-            original_query=task.original_query,
-            selection_source=task.selection_source,
-            analysis_phase=task.analysis_phase,
-            skills=getattr(task, "skills", None),
+        has_completed_result = (
+            result is not None
+            or market_review_report is not None
+            or market_review_payload is not None
         )
+        if task.status != TaskStatusEnum.COMPLETED or has_completed_result:
+            return TaskStatus(
+                task_id=task.task_id,
+                trace_id=_get_task_trace_id(task),
+                status=task.status.value,
+                progress=task.progress,
+                result=result,
+                market_review_report=market_review_report,
+                market_review_payload=market_review_payload,
+                region=task.region,
+                error=task.error,
+                stock_name=task.stock_name,
+                original_query=task.original_query,
+                selection_source=task.selection_source,
+                analysis_phase=task.analysis_phase,
+                skills=getattr(task, "skills", None),
+            )
+        completed_without_result_task = task
     
     # 2. 从数据库查询已完成的记录
     try:
@@ -1304,6 +1312,22 @@ def get_analysis_status(task_id: str) -> TaskStatus:
     except Exception as e:
         logger.error(f"查询任务状态失败: {e}", exc_info=True)
         raise api_error(500, "internal_error", f"查询任务状态失败: {str(e)}")
+
+    if completed_without_result_task is not None:
+        return TaskStatus(
+            task_id=completed_without_result_task.task_id,
+            trace_id=_get_task_trace_id(completed_without_result_task),
+            status="failed",
+            progress=100,
+            result=None,
+            region=completed_without_result_task.region,
+            error="任务已结束，但报告结果不可用，请重新提交分析",
+            stock_name=completed_without_result_task.stock_name,
+            original_query=completed_without_result_task.original_query,
+            selection_source=completed_without_result_task.selection_source,
+            analysis_phase=completed_without_result_task.analysis_phase,
+            skills=getattr(completed_without_result_task, "skills", None),
+        )
 
     # 3. 任务不存在
     raise api_error(404, "not_found", f"任务 {task_id} 不存在或已过期")

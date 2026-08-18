@@ -259,6 +259,29 @@ describe('mobile lite pages', () => {
     await waitFor(() => expect(historyApi.getList).toHaveBeenCalledTimes(2));
   });
 
+  it('shows a persisted restart interruption instead of silently dropping the task', async () => {
+    vi.mocked(analysisApi.getTasks).mockResolvedValue({
+      total: 1,
+      pending: 0,
+      processing: 0,
+      tasks: [{
+        taskId: 'task-interrupted',
+        stockCode: '300037',
+        stockName: '新宙邦',
+        status: 'interrupted',
+        progress: 48,
+        reportType: 'detailed',
+        createdAt: '2026-08-18T10:00:00Z',
+        error: '服务重启时任务仍在执行，请重新提交分析',
+      }],
+    });
+
+    renderPage(<MobileAnalysisPage />, '/analysis');
+
+    expect(await screen.findByText('分析已中断')).toBeInTheDocument();
+    expect(screen.getByText('新宙邦 因服务重启中断，请重新提交分析。')).toBeInTheDocument();
+  });
+
   it('starts a screening stock analysis from URL parameters', async () => {
     renderPage(
       <><MobileAnalysisPage /><LocationProbe /></>,

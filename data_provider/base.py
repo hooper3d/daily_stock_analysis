@@ -3739,13 +3739,23 @@ class DataFetcherManager:
 
         stock_flow = payload.get("stock_flow") or {}
         sector_rankings = payload.get("sector_rankings") or {}
-        has_stock_flow = False
-        if isinstance(stock_flow, dict):
-            has_stock_flow = any(v is not None for v in stock_flow.values())
+        has_main_stock_flow = (
+            isinstance(stock_flow, dict)
+            and stock_flow.get("main_net_inflow") is not None
+        )
+        has_auxiliary_stock_flow = (
+            isinstance(stock_flow, dict)
+            and any(
+                key != "main_net_inflow" and self._has_meaningful_payload(value)
+                for key, value in stock_flow.items()
+            )
+        )
         has_sector_rankings = bool(sector_rankings.get("top")) or bool(sector_rankings.get("bottom"))
         adapter_status = str(payload.get("status", "not_supported"))
-        if has_stock_flow or has_sector_rankings:
+        if has_main_stock_flow:
             capital_flow_status = "ok"
+        elif has_auxiliary_stock_flow or has_sector_rankings:
+            capital_flow_status = "partial"
         elif adapter_status == "not_supported":
             capital_flow_status = "not_supported"
         else:

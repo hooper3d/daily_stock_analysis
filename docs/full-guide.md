@@ -949,7 +949,7 @@ P5 在不修改 `PACK_VERSION = "1.0"`、不新增数据源和不改变报告 JS
 
 `DataQuality` 现在包含 `overall_score`、`level`、`block_scores`、`limitations`，并保留旧 `warnings` / `metadata`。评分固定覆盖 `quote`、`daily_bars`、`technical`、`news`、`fundamentals`、`chip` 六块，不因辅助块缺失重归一化；A 股 `2.0-cn` 口径提高基本面权重，并按估值、成长、财报、股东、资金、解禁、龙虎榜和板块八项 coverage、财报时效及巨潮官方公告计算基本面分。行情核心块缺失会把总分限制在 69，基本面低于 70 会把总分限制在 84。核心块降级仍会在 Prompt 的“数据限制”区块中要求模型不要输出高置信度，辅助块缺失只限制对应分析段落，不应被解释为利好或利空。该 Prompt 区块由 `format_analysis_context_pack_prompt_section()` 统一生成，普通分析、single Agent 和 multi-agent 沿用同一低敏 summary，不暴露 raw payload、新闻正文、趋势原始值、secret、token 或 webhook。
 
-历史详情、同步分析响应和 completed 任务状态继续只通过 `report.details.analysis_context_pack_overview` 暴露低敏字段；P5 只在该 overview 下新增 `data_quality`。A 股新版额外返回 `scoring_version`、行情技术 / 基本面 / 资讯公告三项 `dimension_scores` 和基本面八项低敏 coverage 状态，不重复公开 `warnings` 或原始财务载荷。折叠头部新增质量分/等级，Web 报告顶部还会直接展示总分、等级和三项维度分；技术详情仍默认折叠并展示限制说明和 `fetch_failed` 状态，`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`。
+历史详情、同步分析响应和 completed 任务状态继续只通过 `report.details.analysis_context_pack_overview` 暴露低敏字段；P5 只在该 overview 下新增 `data_quality`。A 股新版额外返回 `scoring_version`、行情技术 / 基本面 / 资讯公告三项 `dimension_scores` 和基本面八项低敏 coverage 状态，不重复公开 `warnings` 或原始财务载荷。Web 将该分数展示为“输入可用度”，用于描述进入本次分析的数据块完整性、时效与降级情况，不代表事实正确率；技术详情仍默认折叠并展示限制说明和 `fetch_failed` 状态，`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`。
 
 #### AnalysisContextPack 文档、迁移与回滚（Issue #1389 P6）
 
@@ -1675,6 +1675,8 @@ FastAPI 提供 RESTful API 服务，支持配置管理和触发分析。
 > - 回滚/回退：若新路径有问题，可先恢复历史 `LITELLM_MODEL`、`LITELLM_FALLBACK_MODELS` 与 legacy `GEMINI_*` / `OPENAI_*` / `ANTHROPIC_*` / `DEEPSEEK_*`，或通过桌面端备份或已启用管理员鉴权的 Web 端 `POST /api/v1/system/config/import` 回滚并重启；在运行时级别可暂时清空 `LITELLM_CONFIG` / `LLM_CHANNELS` 触发 legacy 回退。
 
 > 进度流说明：`GET /api/v1/analysis/tasks/stream` 除 `task_created / task_started / task_completed / task_failed` 外，新增 `task_progress` 事件。普通分析链路会在“行情准备 / 新闻检索 / 上下文整理 / LLM 生成 / 报告保存”等阶段持续更新 `progress` 与 `message`。LiteLLM 流式返回仅在服务端累积完整文本，最终 JSON 解析成功后才会持久化历史报告；若流式在首个 chunk 前不可用，会自动回退到原非流式调用；若已产生部分 chunk 后失败，系统先尝试同模型非流式重试，失败后再按既有主模型->备用模型顺序继续尝试。  
+
+> 任务恢复说明：异步任务的低敏生命周期字段会写入 `analysis_tasks`。服务启动后，遗留的 `pending / processing / cancel_requested` 会统一对账为 `interrupted`，Web 会提示用户重新提交；completed 状态若内存结果已丢失，会从 `analysis_history` 恢复报告，历史记录也不存在时返回 failed，避免“完成但没有报告”的假成功。该恢复契约面向单 Web 进程；多 Worker / 多容器仍需外部任务队列和分布式租约，不能共享当前进程内执行器。
 > 如果任务进度回调异常，主链路不会中断，系统会提升告警为 warning 级别并在服务端日志中输出完整异常，便于排查 SSE 推送断点。
 >  
 > 说明：该特性属于运行时 SSE 与回退链路细节，优先记录于完整指南（`full-guide*.md`），不在 `README.md` 中展开详细行为分支。

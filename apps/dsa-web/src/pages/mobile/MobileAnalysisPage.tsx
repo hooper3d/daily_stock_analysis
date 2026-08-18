@@ -39,7 +39,7 @@ const MobileAnalysisPage = () => {
   const hadActiveTasksRef = useRef(false);
   const autoSubmittedRef = useRef(false);
 
-  const loadTasks = useCallback(async () => {
+  const loadTasks = useCallback(async (showError = true) => {
     try {
       const result = await analysisApi.getTasks({ limit: 12 });
       const hasActiveTasks = result.tasks.some(isActiveTask);
@@ -48,8 +48,10 @@ const MobileAnalysisPage = () => {
       }
       hadActiveTasksRef.current = hasActiveTasks;
       setTasks(result.tasks);
+      return true;
     } catch (err: unknown) {
-      setError(toApiErrorMessage(err, '无法读取任务进度。'));
+      if (showError) setError(toApiErrorMessage(err, '无法读取任务进度。'));
+      return false;
     }
   }, []);
 
@@ -76,7 +78,7 @@ const MobileAnalysisPage = () => {
 
         setTrackedTask(null);
         setNotice(null);
-        await loadTasks();
+        await loadTasks(false);
         if (status.status === 'completed') {
           setNoticeTitle('分析完成');
           setNotice(`${trackedTask.stockCode} 分析完成，新报告已生成。`);
@@ -85,6 +87,10 @@ const MobileAnalysisPage = () => {
         }
         if (status.status === 'failed') {
           setError(getTaskFailureMessage(trackedTask.stockCode, status.error));
+          return;
+        }
+        if (status.status === 'interrupted') {
+          setError(`${trackedTask.stockCode} 分析因服务重启中断，请重新提交。`);
           return;
         }
         setError(`${trackedTask.stockCode} 分析已${status.status === 'cancelled' ? '取消' : '停止'}，未生成报告。`);
@@ -128,7 +134,7 @@ const MobileAnalysisPage = () => {
         setTrackedTask({ taskId: response.taskId, stockCode: normalized });
       }
       setNotice(`${normalized} 已提交，完成后会显示在下方报告中。`);
-      await loadTasks();
+      await loadTasks(false);
     } catch (err: unknown) {
       setError(toApiErrorMessage(err, '提交分析失败。'));
     } finally {
@@ -163,7 +169,7 @@ const MobileAnalysisPage = () => {
     try {
       await analysisApi.triggerMarketReview({ sendNotification: false, regions: ['cn'], reportLanguage: 'zh' });
       setNotice('大盘复盘已提交，完成后会显示在下方报告中。');
-      await loadTasks();
+      await loadTasks(false);
     } catch (err: unknown) {
       setError(toApiErrorMessage(err, '提交大盘复盘失败。'));
     } finally {
@@ -172,6 +178,7 @@ const MobileAnalysisPage = () => {
   };
 
   const activeTasks = tasks.filter(isActiveTask);
+  const latestFailedTask = tasks.find((task) => task.status === 'failed' || task.status === 'interrupted');
 
   return (
     <div className="mobile-lite-page space-y-5 py-2">
@@ -230,6 +237,16 @@ const MobileAnalysisPage = () => {
             ))}
           </div>
         </section>
+      ) : null}
+
+      {latestFailedTask ? (
+        <InlineAlert
+          variant="danger"
+          title={latestFailedTask.status === 'interrupted' ? '分析已中断' : '最近一次分析失败'}
+          message={latestFailedTask.status === 'interrupted'
+            ? `${latestFailedTask.stockName || latestFailedTask.stockCode} 因服务重启中断，请重新提交分析。`
+            : getTaskFailureMessage(latestFailedTask.stockName || latestFailedTask.stockCode, latestFailedTask.error)}
+        />
       ) : null}
 
       <MobileReportsPage embedded refreshKey={reportsRefreshKey} />

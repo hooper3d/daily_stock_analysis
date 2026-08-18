@@ -24,6 +24,7 @@ class TaskStatusEnum(str, Enum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
     CANCEL_REQUESTED = "cancel_requested"
     CANCELLED = "cancelled"
 

@@ -390,6 +390,37 @@ class AnalysisHistory(Base):
         }
 
 
+class AnalysisTaskRecord(Base):
+    """Durable lifecycle state for asynchronous analysis tasks."""
+
+    __tablename__ = 'analysis_tasks'
+
+    task_id = Column(String(64), primary_key=True)
+    trace_id = Column(String(96), index=True)
+    stock_code = Column(String(32), nullable=False, index=True)
+    stock_name = Column(String(100))
+    status = Column(String(24), nullable=False, index=True)
+    progress = Column(Integer, nullable=False, default=0)
+    message = Column(String(255))
+    error = Column(Text)
+    report_type = Column(String(32), nullable=False, default='detailed', index=True)
+    analysis_phase = Column(String(16), nullable=False, default='auto')
+    original_query = Column(String(255))
+    selection_source = Column(String(32))
+    query_source = Column(String(32), nullable=False, default='api')
+    skills_json = Column(Text)
+    report_language = Column(String(8))
+    region = Column(String(16))
+    created_at = Column(DateTime, default=datetime.now, nullable=False, index=True)
+    started_at = Column(DateTime)
+    completed_at = Column(DateTime)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now, nullable=False, index=True)
+
+    __table_args__ = (
+        Index('ix_analysis_tasks_status_created', 'status', 'created_at'),
+    )
+
+
 class BacktestResult(Base):
     """单条分析记录的回测结果。"""
 

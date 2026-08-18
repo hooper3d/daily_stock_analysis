@@ -253,6 +253,23 @@ class RunFlowTestCase(unittest.TestCase):
         self.assertNotIn("provider_run", {event.type for event in snapshot.events})
         self.assertNotIn("llm_run", {event.type for event in snapshot.events})
 
+    def test_interrupted_task_is_reported_as_failed_flow(self) -> None:
+        task = TaskInfo(
+            task_id="task-interrupted",
+            trace_id="trace-interrupted",
+            stock_code="600519",
+            stock_name="贵州茅台",
+            status=TaskStatus.INTERRUPTED,
+            message="服务重启，任务已中断，请重新提交",
+            created_at=datetime(2026, 6, 8, 10, 0, 0),
+            completed_at=datetime(2026, 6, 8, 10, 1, 0),
+        )
+
+        snapshot = build_task_run_flow_snapshot(task)
+
+        self.assertEqual(snapshot.status, "failed")
+        self.assertEqual(next(node for node in snapshot.nodes if node.id == "task_queue").status, "failed")
+
     def test_active_task_snapshot_includes_recent_flow_events_without_faking_missing_diagnostics(self) -> None:
         task = TaskInfo(
             task_id="task-active",

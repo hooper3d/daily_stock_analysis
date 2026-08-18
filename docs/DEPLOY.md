@@ -97,6 +97,8 @@ docker-compose -f ./docker/docker-compose.yml exec -u dsa stock-analyzer python 
 - `./logs/` - 日志文件
 - `./reports/` - 分析报告
 
+异步分析的任务状态也保存在数据库中。当前执行器仍是进程内线程池，Web 服务必须保持单进程；不要为 Uvicorn/Gunicorn 配置多个 worker，也不要横向启动多个 Web 容器。服务重启时，未完成任务会标记为 `interrupted` 并提示重新提交，而不会自动重复执行。
+
 ### 6. 权限说明
 
 Docker 镜像启动入口会自动创建并修复 `./data`、`./logs`、`./reports` 对应挂载目录的权限，然后降权为非 root 用户 (`dsa`, UID 1000) 运行应用。普通部署不需要手动 `chown` / `chmod`。

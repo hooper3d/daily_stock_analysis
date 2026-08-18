@@ -136,7 +136,7 @@ describe('AnalysisContextSummary', () => {
     expect(screen.getAllByText('可用 1')[0]).toBeVisible();
     expect(screen.getAllByText('缺失 1')[0]).toBeVisible();
     expect(screen.getAllByText('抓取失败 1')[0]).toBeVisible();
-    expect(screen.getAllByText('质量分 82/100 可用')[0]).toBeVisible();
+    expect(screen.getAllByText('可用度 82/100 可用')[0]).toBeVisible();
     expect(screen.getByText('触发来源: api')).toBeVisible();
     expect(screen.getByText('来源: mock_quote')).not.toBeVisible();
 
@@ -178,7 +178,7 @@ describe('AnalysisContextSummary', () => {
     expect(screen.getAllByText('Available 1')[0]).toBeVisible();
     expect(screen.getAllByText('Missing 1')[0]).toBeVisible();
     expect(screen.getAllByText('Fetch failed 1')[0]).toBeVisible();
-    expect(screen.getAllByText('Quality 82/100 Usable')[0]).toBeVisible();
+    expect(screen.getAllByText('Readiness 82/100 Usable')[0]).toBeVisible();
     expect(screen.getByText('Trigger: api')).toBeVisible();
 
     fireEvent.click(within(panel).getAllByText('Input Blocks')[0]);
@@ -477,8 +477,8 @@ describe('ReportSummary analysis context placement', () => {
 
     expect(screen.getByText('市场阶段: CN · 盘中')).toBeInTheDocument();
     expect(screen.getByText('日线未完成')).toBeInTheDocument();
-    expect(screen.getByTestId('report-data-quality')).toHaveTextContent('数据质量82/100 · 可用');
-    expect(screen.getAllByText('质量分 82/100 可用')[0]).toBeInTheDocument();
+    expect(screen.getByTestId('report-data-quality')).toHaveTextContent('输入可用度82/100 · 可用');
+    expect(screen.getAllByText('可用度 82/100 可用')[0]).toBeInTheDocument();
 
     const strategy = screen.getByText('狙击点位');
     const news = screen.getByText('相关资讯');

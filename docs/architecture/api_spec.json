@@ -213,7 +213,7 @@
           {
             "name": "status",
             "in": "query",
-            "description": "筛选状态：pending, processing, completed, failed, cancel_requested, cancelled（支持逗号分隔多个）",
+            "description": "筛选状态：pending, processing, completed, failed, interrupted, cancel_requested, cancelled（支持逗号分隔多个）",
             "schema": {
               "type": "string",
               "example": "pending,processing"
@@ -2924,7 +2924,10 @@
               "pending",
               "processing",
               "completed",
-              "failed"
+              "failed",
+              "interrupted",
+              "cancel_requested",
+              "cancelled"
             ]
           },
           "progress": {
@@ -2977,7 +2980,10 @@
               "pending",
               "processing",
               "completed",
-              "failed"
+              "failed",
+              "interrupted",
+              "cancel_requested",
+              "cancelled"
             ],
             "description": "任务状态"
           },

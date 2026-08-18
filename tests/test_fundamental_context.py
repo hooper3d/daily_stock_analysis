@@ -38,6 +38,17 @@ class _DummyBoardFetcher:
         return self._boards
 
 
+class _DummyCapitalFlowFetcher:
+    name = "TushareFetcher"
+    priority = 0
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    def get_capital_flow(self, _stock_code: str):
+        return self._payload
+
+
 class TestFundamentalContext(unittest.TestCase):
     def test_offshore_market_returns_not_supported_when_adapter_empty(self) -> None:
         """When yfinance adapter has no data, offshore (US/HK) status is not_supported.
@@ -515,6 +526,52 @@ class TestFundamentalContext(unittest.TestCase):
                 ):
             ctx = manager.get_capital_flow_context("600519", budget_seconds=0.5)
         self.assertEqual(ctx["status"], "not_supported")
+
+    def test_margin_only_capital_flow_remains_partial(self) -> None:
+        manager = DataFetcherManager(fetchers=[_DummyCapitalFlowFetcher({
+            "status": "partial",
+            "stock_flow": {"margin": {"financing_balance": 1000.0}},
+            "sector_rankings": {"top": [], "bottom": []},
+            "source_chain": [],
+            "errors": [],
+        })])
+        cfg = SimpleNamespace(fundamental_fetch_timeout_seconds=0.8, fundamental_retry_max=0)
+        with patch("src.config.get_config", return_value=cfg), patch(
+            "data_provider.fundamental_adapter.AkshareFundamentalAdapter.get_capital_flow",
+            return_value={
+                "status": "not_supported",
+                "stock_flow": {},
+                "sector_rankings": {"top": [], "bottom": []},
+                "source_chain": [],
+                "errors": [],
+            },
+        ):
+            ctx = manager.get_capital_flow_context("600519", budget_seconds=0.5)
+
+        self.assertEqual(ctx["status"], "partial")
+
+    def test_sector_only_capital_flow_remains_partial(self) -> None:
+        manager = DataFetcherManager(fetchers=[_DummyCapitalFlowFetcher({
+            "status": "partial",
+            "stock_flow": {},
+            "sector_rankings": {"top": [{"name": "半导体"}], "bottom": []},
+            "source_chain": [],
+            "errors": [],
+        })])
+        cfg = SimpleNamespace(fundamental_fetch_timeout_seconds=0.8, fundamental_retry_max=0)
+        with patch("src.config.get_config", return_value=cfg), patch(
+            "data_provider.fundamental_adapter.AkshareFundamentalAdapter.get_capital_flow",
+            return_value={
+                "status": "partial",
+                "stock_flow": {},
+                "sector_rankings": {"top": [{"name": "半导体"}], "bottom": []},
+                "source_chain": [],
+                "errors": [],
+            },
+        ):
+            ctx = manager.get_capital_flow_context("600519", budget_seconds=0.5)
+
+        self.assertEqual(ctx["status"], "partial")
 
     def test_get_belong_boards_from_capability_probe(self) -> None:
         fetcher = _DummyBoardFetcher(

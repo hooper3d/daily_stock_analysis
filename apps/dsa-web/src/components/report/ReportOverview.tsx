@@ -48,17 +48,17 @@ type PreparedBoard = {
 
 const DATA_QUALITY_TEXT = {
   zh: {
-    label: '数据质量',
+    label: '输入可用度',
     level: { good: '良好', usable: '可用', limited: '受限', poor: '较差' },
     dimensions: { market: '行情技术', fundamentals: '基本面', information: '资讯公告' },
   },
   en: {
-    label: 'Data quality',
+    label: 'Input readiness',
     level: { good: 'Good', usable: 'Usable', limited: 'Limited', poor: 'Poor' },
     dimensions: { market: 'Market', fundamentals: 'Fundamentals', information: 'Information' },
   },
   ko: {
-    label: '데이터 품질',
+    label: '입력 가용도',
     level: { good: '양호', usable: '사용 가능', limited: '제한적', poor: '미흡' },
     dimensions: { market: '시세·기술', fundamentals: '펀더멘털', information: '정보·공시' },
   },

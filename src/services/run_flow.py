@@ -33,6 +33,7 @@ _RUN_STATUS_MAP = {
     "completed": "success",
     "success": "success",
     "failed": "failed",
+    "interrupted": "failed",
     "cancel_requested": "cancel_requested",
     "cancelled": "cancelled",
 }
