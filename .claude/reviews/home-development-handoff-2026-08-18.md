@@ -2,14 +2,15 @@
 
 - 更新时间：2026-08-18
 - 当前分支：`codex/mobile-lite`
-- 当前基线：`f2e73d148957`
+- 功能交接提交：`d11e5e246b99`
+- 远端分支：`origin/codex/mobile-lite`
 - 办公室工作区：`C:\Users\aiswj08\Documents\daily_stock_analysis`
 
 ## 1. 给接手 Codex 的首要指令
 
 1. 完整阅读仓库根目录 `AGENTS.md`，以其中规则为最高项目约束。
-2. 先执行 `git status --short` 和 `git rev-parse --short=12 HEAD`，不要先 `pull`、`reset`、`stash`、`checkout` 或清理文件。
-3. 这份工作区包含大量**尚未提交**的连续开发成果。必须保留所有已修改文件和未跟踪源码，不能用远端仓库覆盖。
+2. 先执行 `git status --short` 和 `git rev-parse --short=12 HEAD`；如果家庭电脑已有未提交改动，先停下并向用户说明，不要 `reset`、`stash`、`checkout` 或清理文件。
+3. 本轮连续开发成果已经提交并推送到 `origin/codex/mobile-lite`，家庭电脑应从这个分支恢复，不能改用 `main` 代替。
 4. `design-qa.md` 是用户文件，不属于当前改动，禁止删除、覆盖或顺手修改。
 5. 未经用户明确确认，不执行 `git commit`、`git push`、`git tag` 或生产部署。
 6. 修改文件继续使用最小改动原则；前端保持 Mobile Lite、手机优先、扁平简洁，不引入新 UI 库。
@@ -17,26 +18,31 @@
 
 ## 2. 转移工作区时必须注意
 
-当前成果不在 GitHub 最新提交中。家庭电脑如果只重新 clone 仓库，会丢失本轮开发。
+当前成果已推送到用户 fork：`https://github.com/hooper3d/daily_stock_analysis.git` 的 `codex/mobile-lite` 分支。
 
-应从办公室电脑复制当前工作区快照，并确保包含：
+家庭电脑没有现有仓库时执行：
 
-- `.git/`
-- 所有已修改源码和文档
-- 所有未跟踪的新源码与测试
-- 本交接文档
+```powershell
+git clone --branch codex/mobile-lite https://github.com/hooper3d/daily_stock_analysis.git
+cd daily_stock_analysis
+git log --oneline -3
+```
 
-可以排除并在家庭电脑重建：
+日志中必须包含功能交接提交 `d11e5e24`。如果家庭电脑已有仓库，先确认工作区没有需要保留的本地改动，再执行：
 
-- `.venv/`
-- `apps/dsa-web/node_modules/`
-- `static/`
-- `logs/`
-- 临时测试数据库与缓存
+```powershell
+git fetch origin
+git switch codex/mobile-lite
+git pull --ff-only origin codex/mobile-lite
+```
 
-`.env.mobile-lite.local`、模型凭据、Token 和代理配置不要放入公共网盘或提交到 Git；如家庭电脑需要运行后端，应通过可信渠道单独复制。
+以下内容不在 Git 中，需要按需单独处理：
 
-复制完成后，家庭电脑的 HEAD 应仍为 `f2e73d148957`，分支应为 `codex/mobile-lite`，并能看到下面列出的未跟踪关键源码：
+- `.env.mobile-lite.local`、模型凭据、Token 和代理配置：通过可信渠道单独复制，禁止提交。
+- `.venv/`、`apps/dsa-web/node_modules/`、`static/`、日志和临时缓存：在家庭电脑重新生成。
+- `design-qa.md`：用户文件，未提交且不属于本轮项目交接；如用户需要应单独复制。
+
+恢复完成后，以下关键文件必须存在并处于 Git 跟踪状态：
 
 ```text
 apps/dsa-web/scripts/dev-mobile-lite.mjs
@@ -45,7 +51,6 @@ src/services/a_share_data_quality.py
 src/services/analysis_grounding.py
 tests/test_a_share_data_quality.py
 tests/test_analysis_grounding.py
-design-qa.md
 ```
 
 ## 3. 项目当前定位
@@ -156,7 +161,9 @@ docs/mobile-lite.md
 最近一次验证结果：
 
 ```text
-Mobile 页面与分析沙漏测试：2 files / 18 tests passed
+前端相关测试：4 files / 21 tests passed
+后端相关测试：637 passed / 1 skipped；10 个既有 Windows 兼容测试失败
+本轮新增 Codex 模型选择测试：2 passed
 ESLint：passed
 npm run build:mobile-lite：passed
 Mobile Lite profile verification：passed
@@ -165,6 +172,8 @@ git diff --check：passed
 Vite 8200 首页：HTTP 200，包含 /@vite/client
 8200 → 8199 API 代理：HTTP 200
 ```
+
+后端的 10 个失败均位于本轮未修改的 `local_cli_backend` Windows 行为：POSIX 文件权限断言、CRLF 换行、OpenCode 子进程编码和一个 Windows 进程模拟错误映射。新增的 Codex 模型固定与安全校验测试单独通过；接手时不要把这 10 项误判为数据质量或分析沙漏回归。
 
 ## 6. 当前已知问题
 
@@ -247,7 +256,7 @@ git diff --check
 
 ## 8. 建议的下一步顺序
 
-1. 确认家庭电脑工作区完整，未提交改动和未跟踪源码没有丢失。
+1. 确认家庭电脑位于 `codex/mobile-lite`，最近日志包含 `d11e5e24`，关键源码完整。
 2. 启动 `8199 + 8200`，确认 Mobile Lite 热更新正常。
 3. 修复或配置家庭电脑的 Codex CLI / DeepSeek 网络链路，不先改业务数据层。
 4. 提交一只真实股票分析，重点验收：
