@@ -19,6 +19,34 @@ const baseSummary = {
 };
 
 describe('ReportOverview', () => {
+  it('shows report data quality prominently in the stock summary', () => {
+    render(
+      <ReportOverview
+        meta={baseMeta}
+        summary={baseSummary}
+        dataQuality={{
+          overallScore: 91,
+          level: 'good',
+          blockScores: {},
+          limitations: [],
+          scoringVersion: '2.0-cn',
+          dimensionScores: {
+            market: 96,
+            fundamentals: 84,
+            information: 88,
+          },
+        }}
+      />,
+    );
+
+    const badge = screen.getByTestId('report-data-quality');
+    expect(badge).toBeVisible();
+    expect(badge).toHaveTextContent('数据质量91/100 · 良好');
+    expect(screen.getByTestId('report-data-quality-dimensions')).toHaveTextContent(
+      '行情技术 96 · 基本面 84 · 资讯公告 88',
+    );
+  });
+
   it('renders final market phase and partial-bar labels from report metadata', () => {
     render(
       <ReportOverview

@@ -149,7 +149,9 @@ P5 在不升级 `PACK_VERSION`、不新增 fetcher、不新增配置项、不做
 - `block_scores: Dict[str, int]`：固定六块的状态分。
 - `limitations: List[str]`：最多 5 条稳定限制说明，使用 `block: status` 形式。
 
-评分只计算固定六块，不随辅助块缺失重归一化，未来新增 block 不自动影响总分。权重固定为 `quote=25`、`daily_bars=25`、`technical=25`、`news=10`、`fundamentals=10`、`chip=5`；状态分固定为 `available=100`、`partial=75`、`estimated=75`、`not_supported=70`、`fallback=65`、`stale=50`、`missing=35`、`fetch_failed=25`。总分公式为 `round(sum(block_score * weight) / 100)`。
+评分只计算固定六块，不随辅助块缺失重归一化，未来新增 block 不自动影响总分。原 P5 / 非 A 股口径保留 `quote=25`、`daily_bars=25`、`technical=25`、`news=10`、`fundamentals=10`、`chip=5`；A 股 `2.0-cn` 口径调整为 `quote=20`、`daily_bars=20`、`technical=20`、`news=10`、`fundamentals=25`、`chip=5`，提高基本面证据的权重。状态分固定为 `available=100`、`partial=75`、`estimated=75`、`not_supported=70`、`fallback=65`、`stale=50`、`missing=35`、`fetch_failed=25`。总分公式为 `round(sum(block_score * weight) / sum(weight))`。
+
+A 股基本面分由八项 coverage 加权得到：估值 15%、成长 20%、财报 20%、股东 10%、资金 15%、解禁 10%、龙虎榜 5%、板块 5%。最近财报距当前超过 270 天时，成长和财报分最多计 50；报告期异常晚于当前日期时最多计 25。存在巨潮公告块时，基本面分按基本面 coverage 90% + 官方公告 10% 合成；旧记录没有公告块时不倒扣。行情、日线或技术块为 `missing` / `fetch_failed` 时总分最高 69，基本面分低于 70 时总分最高 84。低敏 overview 通过 `scoring_version` 标明口径，并增加 `market`、`fundamentals`、`information` 三项 `dimension_scores`；基本面块只公开八项 coverage 状态，不公开原始财务载荷。
 
 `limitations` 优先列出核心块 `quote` / `daily_bars` / `technical` 的 `stale`、`fallback`、`missing`、`fetch_failed`、`partial`、`estimated`；其次列出辅助块 `news` / `fundamentals` / `chip` 的 `fetch_failed`、`fallback`、`stale`。辅助块单纯缺失不进入限制列表，避免把新闻缺失、未配置搜索或不支持能力解释成利好/利空。
 
@@ -157,7 +159,7 @@ Prompt 数据限制只在 `format_analysis_context_pack_prompt_section()` 内渲
 
 #1386 P2-full 在 P5 score/limitations 之后、confidence/safety 之前追加最小的 `phase × degraded data` 交叉约束：当 `AnalysisContextPack.phase` 来自合法 `MarketPhaseContext`，且 `quote`、`daily_bars` 或 `technical` 存在 degraded 状态时，Prompt 只补充当前阶段下数据质量如何限制盘中判断、开盘计划或保守分析；它不替代 P5 的 confidence/safety 规则，也不复述 `market_phase_context` 的 phase-only 文案。`pack.phase` 缺失、非 dict 或包含非法 phase 时 fail-open，仅保留 P5 通用数据限制。
 
-overview 只扩展现有公开面：`analysis_context_pack_overview.data_quality` 白名单包含 `overall_score`、`level`、`block_scores`、`limitations`，不重复公开 `warnings`。`render_analysis_context_pack_overview()` 与 `extract_analysis_context_pack_overview()` / persisted sanitizer 都会清洗该对象；旧 overview 缺少 `data_quality` 时仍正常读取。`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`，不公开完整 pack。
+overview 只扩展现有公开面：`analysis_context_pack_overview.data_quality` 白名单包含 `overall_score`、`level`、`block_scores`、`limitations`、`scoring_version` 和 `dimension_scores`，不重复公开 `warnings`。`render_analysis_context_pack_overview()` 与 `extract_analysis_context_pack_overview()` / persisted sanitizer 都会清洗该对象；旧 overview 缺少 `data_quality` 时仍正常读取。`details.context_snapshot` 继续剥离顶层 `analysis_context_pack_overview`，不公开完整 pack。
 
 ## P6 告警、持仓、历史和回测联动
 

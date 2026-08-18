@@ -1,0 +1,250 @@
+.mobile-lite-shell {
+  --shadow-soft-card: none;
+  --shadow-soft-card-strong: none;
+  --home-panel-shadow: none;
+  --home-panel-shadow-hover: none;
+  background: hsl(var(--background));
+}
+
+.mobile-lite-shell .shadow-soft-card,
+.mobile-lite-shell .shadow-soft-card-strong {
+  box-shadow: none;
+}
+
+.mobile-lite-shell .glass-card,
+.mobile-lite-shell .dashboard-card,
+.mobile-lite-shell .terminal-card,
+.mobile-lite-shell .gradient-border-card,
+.mobile-lite-shell .home-subpanel,
+.mobile-lite-shell .home-history-item {
+  border-radius: 0.5rem;
+  background: hsl(var(--card));
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+}
+
+.mobile-lite-shell .glass-card::before,
+.mobile-lite-shell .glass-card::after,
+.mobile-lite-shell .dashboard-card::before,
+.mobile-lite-shell .dashboard-card::after,
+.mobile-lite-shell .terminal-card::before {
+  display: none;
+}
+
+.mobile-lite-shell .glass-card .glass-card,
+.mobile-lite-shell .dashboard-card .dashboard-card,
+.mobile-lite-shell .terminal-card .terminal-card,
+.mobile-lite-shell .glass-card .home-subpanel,
+.mobile-lite-shell .dashboard-card .home-subpanel {
+  border-color: transparent;
+  background: transparent;
+}
+
+.mobile-lite-shell .rounded-3xl,
+.mobile-lite-shell .rounded-2xl,
+.mobile-lite-shell .rounded-\[1\.5rem\],
+.mobile-lite-shell .rounded-\[1\.25rem\] {
+  border-radius: 0.5rem;
+}
+
+.mobile-lite-shell .backdrop-blur-sm,
+.mobile-lite-shell .backdrop-blur-md {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.mobile-lite-shell [class*="shadow-"],
+.mobile-lite-login [class*="shadow-"] {
+  box-shadow: none !important;
+}
+
+.mobile-lite-shell .btn-primary,
+.mobile-lite-login .btn-primary {
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary));
+  box-shadow: none;
+  transform: none;
+}
+
+.mobile-lite-shell .btn-primary:hover,
+.mobile-lite-login .btn-primary:hover {
+  box-shadow: none;
+  transform: none;
+}
+
+.mobile-lite-shell .mobile-screening-page > section {
+  border: 0;
+  border-top: 1px solid hsl(var(--border));
+  border-radius: 0;
+  background: transparent;
+  padding: 1.25rem 0;
+}
+
+.mobile-lite-shell .mobile-lite-page,
+.mobile-lite-shell .mobile-lite-report-detail {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 42rem;
+  padding-inline: 0.5rem;
+}
+
+.mobile-lite-shell .mobile-screening-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0.5rem;
+}
+
+.mobile-lite-shell .mobile-screening-page > * {
+  margin-top: 0 !important;
+}
+
+.mobile-lite-shell .mobile-screening-runner {
+  order: -2;
+}
+
+.mobile-lite-shell .mobile-screening-hotspots {
+  order: -1;
+}
+
+.mobile-lite-shell .mobile-screening-intro {
+  order: -3;
+}
+
+.mobile-lite-shell .mobile-screening-hotspots {
+  padding-block: 0.75rem !important;
+}
+
+.mobile-lite-shell .mobile-screening-hotspots-header {
+  margin-bottom: 0.75rem;
+}
+
+.mobile-lite-shell .mobile-screening-hotspots:has([aria-expanded="true"]),
+.mobile-lite-shell .mobile-screening-hotspots:has(details[open]) {
+  padding-bottom: 1.25rem !important;
+}
+
+.mobile-lite-shell .mobile-report-technical .terminal-card,
+.mobile-lite-shell .mobile-report-technical .dashboard-card {
+  border-right: 0;
+  border-left: 0;
+}
+
+.mobile-lite-shell .mobile-lite-report-detail .home-report-hero,
+.mobile-lite-shell .mobile-lite-report-detail .home-panel-card {
+  border-right: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.mobile-lite-shell .backtest-empty-state {
+  height: auto;
+  min-height: 10rem;
+  border-right: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-block: 2.5rem;
+}
+
+.mobile-lite-shell .mobile-backtest-page > main {
+  overflow: visible;
+  padding-inline: 0.5rem;
+}
+
+.mobile-lite-shell .mobile-market-review-structured,
+.mobile-lite-shell .mobile-market-review-sections > .home-panel-card {
+  border-right: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.mobile-lite-shell .mobile-market-review-sections {
+  gap: 0;
+}
+
+.mobile-lite-shell .mobile-market-review-sections > .home-panel-card + .home-panel-card {
+  border-top: 0;
+}
+
+.mobile-lite-shell .mobile-screening-description {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.mobile-lite-shell .mobile-analysis-context {
+  border-right: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.mobile-lite-shell .mobile-analysis-context .analysis-context-block {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.75rem 0;
+}
+
+.mobile-lite-shell .mobile-analysis-context .analysis-context-block:last-child {
+  border-bottom: 0;
+}
+
+.mobile-lite-shell .mobile-analysis-context .analysis-context-summary-extra,
+.mobile-lite-shell .mobile-analysis-context .analysis-context-counts {
+  display: none !important;
+}
+
+.mobile-lite-shell .report-diagnostics-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: 0.75rem;
+}
+
+.mobile-lite-shell .report-diagnostics-heading {
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .mobile-lite-shell .report-diagnostics-summary {
+    padding-inline: 1rem;
+  }
+}
+
+.mobile-lite-shell .report-diagnostics-status {
+  gap: 0.375rem;
+}
+
+.mobile-lite-shell .report-diagnostics-scope {
+  display: none !important;
+}
+
+.mobile-lite-shell .report-diagnostics-identifiers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.mobile-lite-shell .report-diagnostics-id {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: 100%;
+}
+
+.mobile-lite-shell .report-diagnostics-components {
+  gap: 0;
+}
+
+.mobile-lite-shell .report-diagnostics-components > .home-subpanel {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}

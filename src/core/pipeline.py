@@ -29,6 +29,7 @@ from src.config import FUNDAMENTAL_STAGE_TIMEOUT_SECONDS_DEFAULT, get_config, Co
 from src.storage import get_db
 from data_provider import DataFetcherManager
 from data_provider.base import is_bse_code, normalize_stock_code
+from data_provider.cninfo_fetcher import format_cninfo_announcements
 from data_provider.realtime_types import ChipDistribution
 from src.analyzer import (
     GeminiAnalyzer,
@@ -552,6 +553,19 @@ class StockAnalysisPipeline:
                 market_phase_summary=market_phase_summary,
             )
 
+            try:
+                announcement_context = self.fetcher_manager.get_announcement_context(code, limit=8)
+            except Exception as exc:
+                logger.warning("%s(%s) 巨潮公告聚合失败: %s", stock_name, code, exc)
+                announcement_context = {
+                    "status": "failed",
+                    "announcements": [],
+                    "record_count": 0,
+                    "source_chain": [],
+                    "errors": [str(exc)],
+                }
+            announcement_news_context = format_cninfo_announcements(announcement_context, limit=8)
+
             # P0: write-only snapshot, fail-open, no read dependency on this table.
             try:
                 self.db.save_fundamental_snapshot(
@@ -601,16 +615,24 @@ class StockAnalysisPipeline:
                     daily_market_context=daily_market_context,
                     portfolio_context=portfolio_context,
                     market_structure_context=market_structure_context,
+                    announcement_context=announcement_context,
                 )
 
             # Step 4: 多维度情报搜索（最新消息+风险排查+业绩预期）
-            news_context = None
+            news_context = announcement_news_context
             persisted_intelligence_context = self._load_persisted_intelligence_context(
                 code=code,
                 stock_name=stock_name,
                 market=market or "cn",
             )
-            news_result_count: Optional[int] = None
+            announcement_count = announcement_context.get("record_count")
+            news_result_count: Optional[int] = (
+                int(announcement_count)
+                if announcement_context.get("status") in {"ok", "empty"}
+                and isinstance(announcement_count, int)
+                and not isinstance(announcement_count, bool)
+                else None
+            )
             self._emit_progress(46, f"{stock_name}：正在检索新闻与舆情")
             if self.search_service is not None and self.search_service.is_available:
                 logger.info(f"{stock_name}({code}) 开始多维度情报搜索...")
@@ -624,11 +646,16 @@ class StockAnalysisPipeline:
 
                 # 格式化情报报告
                 if intel_results:
-                    news_context = self.search_service.format_intel_report(intel_results, stock_name)
+                    search_news_context = self.search_service.format_intel_report(intel_results, stock_name)
+                    news_context = (
+                        f"{news_context}\n\n{search_news_context}"
+                        if news_context and search_news_context
+                        else (search_news_context or news_context)
+                    )
                     total_results = sum(
                         len(r.results) for r in intel_results.values() if r.success
                     )
-                    news_result_count = total_results
+                    news_result_count = (news_result_count or 0) + total_results
                     logger.info(f"{stock_name}({code}) 情报搜索完成: 共 {total_results} 条结果")
                     logger.debug(f"{stock_name}({code}) 情报搜索结果:\n{news_context}")
 
@@ -728,6 +755,7 @@ class StockAnalysisPipeline:
                     fundamental_context=fundamental_context,
                     news_context=news_context,
                     news_result_count=news_result_count,
+                    announcement_context=announcement_context,
                     query_id=query_id,
                     portfolio_context=portfolio_context,
                 ),
@@ -1327,6 +1355,7 @@ class StockAnalysisPipeline:
         daily_market_context: Optional[DailyMarketContext] = None,
         portfolio_context: Optional[Dict[str, Any]] = None,
         market_structure_context: Optional[Dict[str, Any]] = None,
+        announcement_context: Optional[Dict[str, Any]] = None,
     ) -> Optional[AnalysisResult]:
         """
         使用 Agent 模式分析单只股票。
@@ -1351,6 +1380,9 @@ class StockAnalysisPipeline:
                 "report_language": report_language,
                 "fundamental_context": fundamental_context,
             }
+            announcement_news_context = format_cninfo_announcements(announcement_context, limit=8)
+            if announcement_news_context:
+                initial_context["news_context"] = announcement_news_context
             if isinstance(portfolio_context, dict):
                 initial_context["portfolio_context"] = dict(portfolio_context)
             if self.analysis_skills is not None:
@@ -1421,6 +1453,7 @@ class StockAnalysisPipeline:
                     query_id=query_id,
                     base_context=analysis_context,
                     portfolio_context=portfolio_context,
+                    announcement_context=announcement_context,
                 ),
                 report_language=report_language,
                 code=code,
@@ -2820,6 +2853,7 @@ class StockAnalysisPipeline:
         news_result_count: Optional[int],
         query_id: str,
         portfolio_context: Optional[Dict[str, Any]] = None,
+        announcement_context: Optional[Dict[str, Any]] = None,
     ) -> PipelineAnalysisArtifacts:
         return PipelineAnalysisArtifacts(
             code=code,
@@ -2839,6 +2873,9 @@ class StockAnalysisPipeline:
                 "trigger_source": self.query_source,
             },
             portfolio_context=dict(portfolio_context) if isinstance(portfolio_context, dict) else None,
+            announcement_context=(
+                dict(announcement_context) if isinstance(announcement_context, dict) else None
+            ),
         )
 
     def _build_agent_analysis_artifacts(
@@ -2853,6 +2890,7 @@ class StockAnalysisPipeline:
         query_id: str,
         base_context: Optional[Dict[str, Any]] = None,
         portfolio_context: Optional[Dict[str, Any]] = None,
+        announcement_context: Optional[Dict[str, Any]] = None,
     ) -> PipelineAnalysisArtifacts:
         context_candidate = base_context
         if not isinstance(context_candidate, dict):
@@ -2883,12 +2921,22 @@ class StockAnalysisPipeline:
             chip_data=initial_context.get("chip_distribution"),
             fundamental_context=fundamental_context,
             news_context=initial_context.get("news_context"),
-            news_result_count=None,
+            news_result_count=(
+                int(announcement_context.get("record_count"))
+                if isinstance(announcement_context, dict)
+                and announcement_context.get("status") in {"ok", "empty"}
+                and isinstance(announcement_context.get("record_count"), int)
+                and not isinstance(announcement_context.get("record_count"), bool)
+                else None
+            ),
             metadata={
                 "query_id": query_id,
                 "trigger_source": self.query_source,
             },
             portfolio_context=dict(portfolio_context) if isinstance(portfolio_context, dict) else None,
+            announcement_context=(
+                dict(announcement_context) if isinstance(announcement_context, dict) else None
+            ),
         )
 
     def _build_analysis_context_pack_outputs(

@@ -112,6 +112,8 @@ const appRevision = resolveAppRevision({
   workflowRevision: process.env.GITHUB_SHA,
 })
 const sourceFingerprint = createSourceFingerprint()
+const mobileLiteBuild = process.env.VITE_MOBILE_LITE === 'true'
+const buildProfile = mobileLiteBuild ? 'mobile-lite' : 'full'
 
 const buildMetadataPlugin = (): Plugin => ({
   name: 'dsa-build-metadata',
@@ -125,6 +127,8 @@ const buildMetadataPlugin = (): Plugin => ({
         revision: appRevision,
         buildTime,
         sourceFingerprint,
+        profile: buildProfile,
+        mobileLite: mobileLiteBuild,
       }, null, 2)}\n`,
     })
   },
@@ -217,6 +221,7 @@ export default defineConfig({
     __APP_PACKAGE_VERSION__: JSON.stringify(appVersion),
     __APP_REVISION__: JSON.stringify(appRevision),
     __APP_BUILD_TIME__: JSON.stringify(buildTime),
+    'import.meta.env.VITE_MOBILE_LITE': JSON.stringify(mobileLiteBuild ? 'true' : 'false'),
   },
   plugins: [
     buildMetadataPlugin(),

@@ -24,6 +24,7 @@ import type {
 } from '../types/backtest';
 import { buildDecisionActionLabelMap, getDecisionActionLabel } from '../utils/decisionAction';
 import { getMarketPhaseSummaryLabel } from '../utils/marketPhase';
+import { isMobileLiteMode } from '../utils/runtimeProfile';
 
 const BACKTEST_INPUT_CLASS =
   'input-surface input-focus-glow h-11 w-full rounded-xl border bg-transparent px-4 text-sm transition-all focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
@@ -435,9 +436,81 @@ const BacktestPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-full flex flex-col rounded-[1.5rem] bg-transparent">
+    <div className="mobile-backtest-page min-h-full flex flex-col rounded-[1.5rem] bg-transparent">
       {/* Header */}
       <header className="flex-shrink-0 border-b border-white/5 px-3 py-3 sm:px-4">
+        {isMobileLiteMode ? (
+          <div className="space-y-4">
+            <div>
+              <h1 className="text-xl font-semibold text-foreground">回测验证</h1>
+              <p className="mt-1 text-sm text-secondary-text">检查历史分析与后续走势是否一致。</p>
+            </div>
+            <label className="grid gap-1.5 text-xs text-secondary-text">
+              股票代码（可选）
+              <input
+                type="text"
+                value={codeFilter}
+                onChange={(e) => setCodeFilter(e.target.value.toUpperCase())}
+                onKeyDown={handleKeyDown}
+                placeholder="输入 6 位代码；留空回测全部报告"
+                aria-label="股票代码（可选）"
+                disabled={isRunning}
+                className={BACKTEST_INPUT_CLASS}
+              />
+            </label>
+            <div>
+              <p className="mb-2 text-xs font-medium text-secondary-text">快速验证窗口</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[1, 5, 10].map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    className={`h-11 rounded-lg border text-sm ${evalDays === String(days) ? 'border-cyan bg-cyan/15 font-semibold text-cyan ring-1 ring-cyan/30' : 'border-border text-secondary-text'}`}
+                    onClick={() => setEvalDays(String(days))}
+                  >
+                    {days} 日
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button type="button" onClick={handleRun} disabled={isRunning} className="btn-primary h-12 w-full rounded-xl text-sm font-medium">
+              {isRunning ? text.running : text.runBacktest}
+            </button>
+            <details className="border-t border-border pt-2">
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-secondary-text">高级设置</summary>
+              <div className="grid gap-3 pb-2 pt-2">
+                <label className="grid gap-1.5 text-xs text-secondary-text">
+                  验证窗口（日）
+                  <input type="number" min={1} max={120} value={evalDays} onChange={(e) => setEvalDays(e.target.value)} disabled={isRunning} className={`${BACKTEST_COMPACT_INPUT_CLASS} w-full`} />
+                </label>
+                <label className="grid gap-1.5 text-xs text-secondary-text">
+                  {text.phase}
+                  <select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value as BacktestPhaseFilter)} disabled={isRunning} className={`${BACKTEST_COMPACT_INPUT_CLASS} w-full`}>
+                    {phaseFilterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid gap-1.5 text-xs text-secondary-text">
+                    {text.startDate}
+                    <input type="date" aria-label={text.startDateAria} value={analysisDateFrom} onChange={(e) => setAnalysisDateFrom(e.target.value)} disabled={isRunning} className={`${BACKTEST_COMPACT_INPUT_CLASS} w-full px-2`} />
+                  </label>
+                  <label className="grid gap-1.5 text-xs text-secondary-text">
+                    {text.endDate}
+                    <input type="date" aria-label={text.endDateAria} value={analysisDateTo} onChange={(e) => setAnalysisDateTo(e.target.value)} disabled={isRunning} className={`${BACKTEST_COMPACT_INPUT_CLASS} w-full px-2`} />
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={handleShowNextDay} disabled={isLoadingResults || isLoadingPerf} className={`backtest-force-btn ${isNextDayValidation ? 'active' : ''}`}>
+                    <span className="dot" />{text.oneDayValidation}
+                  </button>
+                  <button type="button" onClick={() => setForceRerun(!forceRerun)} disabled={isRunning} className={`backtest-force-btn ${forceRerun ? 'active' : ''}`}>
+                    <span className="dot" />{text.forceRerun}
+                  </button>
+                </div>
+              </div>
+            </details>
+          </div>
+        ) : (
         <div className="flex max-w-5xl flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-[1_1_220px]">
             <input
@@ -545,6 +618,7 @@ const BacktestPage: React.FC = () => {
             )}
           </button>
         </div>
+        )}
         {runResult && (
           <div className="mt-2 max-w-4xl">
             <RunSummary data={runResult} language={language} />
@@ -553,7 +627,7 @@ const BacktestPage: React.FC = () => {
         {runError && (
           <ApiErrorAlert error={runError} className="mt-2 max-w-4xl" />
         )}
-        <p className="mt-2 text-xs text-muted-text">
+        <p className={`mt-2 text-xs text-muted-text ${isMobileLiteMode ? 'hidden' : ''}`}>
           {isNextDayValidation
             ? text.oneDayModeDescription
             : text.windowModeDescription}
@@ -563,7 +637,8 @@ const BacktestPage: React.FC = () => {
       {/* Main content */}
       <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 lg:flex-row">
         {/* Left sidebar - Performance */}
-        <div className="flex max-h-[38vh] flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-60 lg:flex-shrink-0">
+        {(!isMobileLiteMode || isLoadingPerf || overallPerf || stockPerf) ? (
+        <div className="backtest-performance-pane flex max-h-[38vh] flex-col gap-3 overflow-y-auto lg:max-h-none lg:w-60 lg:flex-shrink-0">
           {isLoadingPerf ? (
             <div className="flex items-center justify-center py-8">
               <div className="backtest-spinner sm" />
@@ -582,6 +657,7 @@ const BacktestPage: React.FC = () => {
             <PerformanceCard metrics={stockPerf} title={`${stockPerf.code || codeFilter}`} language={language} />
           )}
         </div>
+        ) : null}
 
         {/* Right content - Results table */}
         <section className="min-h-0 flex-1 overflow-y-auto">
@@ -606,6 +682,46 @@ const BacktestPage: React.FC = () => {
             />
           ) : (
             <div className="animate-fade-in">
+              {isMobileLiteMode ? (
+                <div className="divide-y divide-border border-y border-border">
+                  {results.map((row) => {
+                    const actionLabel = getDecisionActionLabel(row.action, row.actionLabel, null, null, actionLabels);
+                    return (
+                      <article key={row.analysisHistoryId} className="space-y-3 py-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="flex items-baseline gap-2">
+                              <strong className="text-sm text-foreground">{row.stockName || row.code}</strong>
+                              <span className="text-xs text-muted-text">{row.code}</span>
+                            </div>
+                            <p className="mt-1 text-xs text-secondary-text">{row.analysisDate || '--'} · {phaseLabel(row, language)}</p>
+                          </div>
+                          {outcomeBadge(row.outcome, language)}
+                        </div>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                          <div>
+                            <p className="text-xs text-muted-text">AI 判断</p>
+                            <p className="mt-1 line-clamp-2 text-foreground">{actionLabel || row.trendPrediction || '--'}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-text">{showNextDayActualColumns ? text.actualPerformance : text.windowReturn}</p>
+                            <div className="mt-1 flex items-center gap-1.5">{actualMovementBadge(row.actualMovement, language)} <span>{pct(row.actualReturnPct)}</span></div>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-text">{showNextDayActualColumns ? text.accuracy : text.directionMatch}</p>
+                            <div className="mt-1 flex items-center gap-1.5">{boolIcon(row.directionCorrect, text)}</div>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-text">{text.status}</p>
+                            <div className="mt-1">{statusBadge(row.evalStatus, language)}</div>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+              <>
               <div className="backtest-table-toolbar">
                 <div className="backtest-table-toolbar-meta">
                   <span className="label-uppercase">{isNextDayValidation ? text.nextDayValidation : text.resultSet}</span>
@@ -704,6 +820,8 @@ const BacktestPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
+              </>
+              )}
 
               {/* Pagination */}
               <div className="mt-4">

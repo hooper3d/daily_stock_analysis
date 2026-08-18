@@ -1535,7 +1535,10 @@ def main() -> int:
         logger.info("模式: 仅 Web 服务")
         logger.info(f"Web 服务运行中: http://{args.host}:{args.port}")
         logger.info("通过 /api/v1/analysis/analyze 接口触发分析")
-        logger.info(f"API 文档: http://{args.host}:{args.port}/docs")
+        if os.environ.get("API_DOCS_ENABLED", "true").strip().lower() == "true":
+            logger.info(f"API 文档: http://{args.host}:{args.port}/docs")
+        else:
+            logger.info("API 文档已禁用")
         logger.info("按 Ctrl+C 退出...")
         try:
             while True:

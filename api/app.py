@@ -321,6 +321,8 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
     if static_dir is None:
         static_dir = Path(__file__).parent.parent / "static"
     
+    docs_enabled = os.environ.get("API_DOCS_ENABLED", "true").strip().lower() == "true"
+
     # 创建 FastAPI 实例
     app = FastAPI(
         title="Daily Stock Analysis API",
@@ -336,7 +338,37 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
         ),
         version="1.0.0",
         lifespan=app_lifespan,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
     )
+
+    @app.middleware("http")
+    async def add_browser_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault(
+            "Permissions-Policy",
+            "camera=(), microphone=(), geolocation=()",
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; "
+            "object-src 'none'; script-src 'self' "
+            "'sha256-OTmDe7WgtjgMIilotzV0d2mB5vDSMnzdNeB57cgd+xM='; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob: https:; font-src 'self' data:; "
+            "connect-src 'self' https: wss:",
+        )
+        forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip()
+        if request.url.scheme == "https" or forwarded_proto == "https":
+            response.headers.setdefault(
+                "Strict-Transport-Security",
+                "max-age=31536000; includeSubDomains",
+            )
+        return response
     
     # ============================================================
     # CORS 配置
@@ -531,6 +563,11 @@ def create_app(static_dir: Optional[Path] = None) -> FastAPI:
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(request: Request, full_path: str):
             """SPA 路由回退 - 非 API 路由返回 index.html"""
+            if not docs_enabled and full_path in {"docs", "redoc", "openapi.json"}:
+                return JSONResponse(
+                    status_code=404,
+                    content={"error": "not_found", "message": "API documentation is disabled"},
+                )
             if full_path == "api" or full_path.startswith("api/"):
                 return JSONResponse(
                     status_code=404,

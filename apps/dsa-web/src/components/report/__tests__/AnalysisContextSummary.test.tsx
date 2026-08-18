@@ -49,6 +49,11 @@ const overview: AnalysisContextPackOverview = {
       source: 'fundamental_pipeline',
       warnings: [],
       missingReasons: ['fundamental_pipeline_failed'],
+      coverage: {
+        valuation: 'available',
+        growth: 'partial',
+        risk_events: 'fetch_failed',
+      },
     },
   ],
   counts: {
@@ -156,6 +161,9 @@ describe('AnalysisContextSummary', () => {
     const fundamentals = within(fundamentalsBlock as HTMLElement);
     expect(fundamentals.getByText(/说明: 基本面抓取失败，本次分析未使用基本面数据/)).toBeInTheDocument();
     expect(fundamentals.getByText(/诊断码: fundamental_pipeline_failed/)).toBeInTheDocument();
+    expect(fundamentals.getByText('估值')).toBeInTheDocument();
+    expect(fundamentals.getByText('成长')).toBeInTheDocument();
+    expect(fundamentals.getByText('解禁')).toBeInTheDocument();
     expect(screen.getAllByText('新闻结果数: 3').some((item) => item.textContent === '新闻结果数: 3')).toBe(true);
     expect(screen.getAllByText('本次分析输入')[0]).toBeVisible();
   });
@@ -469,6 +477,7 @@ describe('ReportSummary analysis context placement', () => {
 
     expect(screen.getByText('市场阶段: CN · 盘中')).toBeInTheDocument();
     expect(screen.getByText('日线未完成')).toBeInTheDocument();
+    expect(screen.getByTestId('report-data-quality')).toHaveTextContent('数据质量82/100 · 可用');
     expect(screen.getAllByText('质量分 82/100 可用')[0]).toBeInTheDocument();
 
     const strategy = screen.getByText('狙击点位');

@@ -3844,6 +3844,79 @@ class GeminiAnalyzer:
 > 若上述字段为 N/A 或缺失，请明确写“数据缺失，无法判断”，禁止编造。
 """
 
+        growth_block = (
+            fundamental_context.get("growth", {})
+            if isinstance(fundamental_context, dict)
+            else {}
+        )
+        growth_data = growth_block.get("data", {}) if isinstance(growth_block, dict) else {}
+        if isinstance(growth_data, dict) and any(value is not None for value in growth_data.values()):
+            prompt += f"""
+### 财务成长与盈利质量
+| 指标 | 数值 |
+|------|------|
+| 报告期 | {growth_data.get('report_date', 'N/A')} |
+| 营业收入同比 | {growth_data.get('revenue_yoy', 'N/A')}% |
+| 归母净利润同比 | {growth_data.get('net_profit_yoy', 'N/A')}% |
+| ROE | {growth_data.get('roe', 'N/A')}% |
+| 毛利率 | {growth_data.get('gross_margin', 'N/A')}% |
+
+> 财务指标必须结合报告期判断，不得把累计同比误写成单季度同比。
+"""
+
+        institution_block = (
+            fundamental_context.get("institution", {})
+            if isinstance(fundamental_context, dict)
+            else {}
+        )
+        institution_data = institution_block.get("data", {}) if isinstance(institution_block, dict) else {}
+        if isinstance(institution_data, dict) and institution_data.get("shareholder_count") is not None:
+            prompt += f"""
+### 股东户数变化
+| 指标 | 数值 |
+|------|------|
+| 报告期 | {institution_data.get('report_date', 'N/A')} |
+| 当前股东户数 | {institution_data.get('shareholder_count', 'N/A')} |
+| 上期股东户数 | {institution_data.get('previous_shareholder_count', 'N/A')} |
+| 环比变化 | {institution_data.get('shareholder_count_change_pct', 'N/A')}% |
+
+> 股东户数下降通常表示筹码趋于集中，上升通常表示趋于分散；该指标有披露滞后，只能作为辅助证据。
+"""
+
+        risk_events_block = (
+            fundamental_context.get("risk_events", {})
+            if isinstance(fundamental_context, dict)
+            else {}
+        )
+        risk_events_data = risk_events_block.get("data", {}) if isinstance(risk_events_block, dict) else {}
+        if isinstance(risk_events_block, dict) and risk_events_block.get("status") == "ok" and isinstance(
+            risk_events_data, dict
+        ):
+            unlock_events = risk_events_data.get("events", [])
+            if isinstance(unlock_events, list) and unlock_events:
+                unlock_rows = []
+                for event in unlock_events[:5]:
+                    if not isinstance(event, dict):
+                        continue
+                    unlock_rows.append(
+                        f"| {event.get('date', 'N/A')} | {event.get('float_share', 'N/A')} | "
+                        f"{event.get('float_ratio', 'N/A')}% |"
+                    )
+                if unlock_rows:
+                    prompt += """
+### 未来解禁风险
+| 日期 | 解禁股数 | 占总股本比例 |
+|------|----------|--------------|
+""" + "\n".join(unlock_rows) + """
+
+> 解禁不等于减持，但大比例集中解禁会增加潜在供给压力，需结合价格位置和公告判断。
+"""
+            elif risk_events_data.get("checked_until"):
+                prompt += f"""
+### 未来解禁风险
+已核查至 {risk_events_data.get('checked_until')}，当前未查询到未来解禁记录。
+"""
+
         capital_flow_block = (
             fundamental_context.get("capital_flow", {})
             if isinstance(fundamental_context, dict)
@@ -3859,6 +3932,7 @@ class GeminiAnalyzer:
             if isinstance(capital_flow_data, dict)
             else {}
         )
+        margin_flow = stock_flow.get("margin", {}) if isinstance(stock_flow, dict) else {}
         sector_flow = (
             capital_flow_data.get("sector_rankings", {})
             if isinstance(capital_flow_data, dict)
@@ -3891,6 +3965,8 @@ class GeminiAnalyzer:
 | 主力净流入 | {stock_flow.get('main_net_inflow', 'N/A')} | 正值偏支持，负值偏压制 |
 | 5日净流入 | {stock_flow.get('inflow_5d', 'N/A')} | 用于判断资金持续性 |
 | 10日净流入 | {stock_flow.get('inflow_10d', 'N/A')} | 用于判断资金持续性 |
+| 融资余额 | {margin_flow.get('financing_balance', 'N/A')} | 融资交易活跃度参考，单位见数据源 |
+| 融资买入额 | {margin_flow.get('financing_buy', 'N/A')} | 不等同于主力净流入 |
 | 资金流入靠前板块 | {top_sector_text} | 板块资金共振参考 |
 | 资金流出靠前板块 | {bottom_sector_text} | 板块风险参考 |
 

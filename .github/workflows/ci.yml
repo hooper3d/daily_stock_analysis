@@ -269,3 +269,5 @@ jobs:
         run: npm run lint
       - name: 🏗️ Build
         run: npm run build
+      - name: 📱 Build Mobile Lite
+        run: npm run build:mobile-lite

@@ -1259,6 +1259,7 @@ class Config:
     retry_max_delay: float = 30.0
     
     # === WebUI 配置 ===
+    mobile_lite_mode: bool = False
     webui_enabled: bool = False
     webui_host: str = "127.0.0.1"
     webui_port: int = 8000
@@ -1376,6 +1377,7 @@ class Config:
 
         # 确保环境变量已加载
         setup_env()
+        mobile_lite_mode = parse_env_bool(os.getenv('MOBILE_LITE_MODE'), default=False)
 
         # === 智能代理配置 (关键修复) ===
         # 如果配置了代理，自动设置 NO_PROXY 以排除国内数据源，避免行情获取失败
@@ -2137,11 +2139,15 @@ class Config:
             config_validate_mode=os.getenv('CONFIG_VALIDATE_MODE', 'warn').lower(),
             http_proxy=os.getenv('HTTP_PROXY'),
             https_proxy=os.getenv('HTTPS_PROXY'),
-            schedule_enabled=cls._resolve_env_value(
-                'SCHEDULE_ENABLED',
-                default='false',
-                prefer_env_file=True,
-            ).lower() == 'true',
+            schedule_enabled=(
+                False
+                if mobile_lite_mode
+                else cls._resolve_env_value(
+                    'SCHEDULE_ENABLED',
+                    default='false',
+                    prefer_env_file=True,
+                ).lower() == 'true'
+            ),
             schedule_time=(schedule_time_value or '18:00').strip() or '18:00',
             schedule_times=normalize_schedule_times(
                 schedule_times_value,
@@ -2158,6 +2164,7 @@ class Config:
                 os.getenv('MARKET_REVIEW_COLOR_SCHEME', 'green_up')
             ),
             trading_day_check_enabled=os.getenv('TRADING_DAY_CHECK_ENABLED', 'true').lower() != 'false',
+            mobile_lite_mode=mobile_lite_mode,
             webui_enabled=os.getenv('WEBUI_ENABLED', 'false').lower() == 'true',
             webui_host=os.getenv('WEBUI_HOST', '127.0.0.1'),
             webui_port=parse_env_int(os.getenv('WEBUI_PORT'), 8000, field_name='WEBUI_PORT', minimum=1, maximum=65535),
@@ -2170,11 +2177,15 @@ class Config:
             # 飞书机器人
             feishu_verification_token=os.getenv('FEISHU_VERIFICATION_TOKEN'),
             feishu_encrypt_key=os.getenv('FEISHU_ENCRYPT_KEY'),
-            feishu_stream_enabled=os.getenv('FEISHU_STREAM_ENABLED', 'false').lower() == 'true',
+            feishu_stream_enabled=(
+                not mobile_lite_mode and os.getenv('FEISHU_STREAM_ENABLED', 'false').lower() == 'true'
+            ),
             # 钉钉机器人
             dingtalk_app_key=os.getenv('DINGTALK_APP_KEY'),
             dingtalk_app_secret=os.getenv('DINGTALK_APP_SECRET'),
-            dingtalk_stream_enabled=os.getenv('DINGTALK_STREAM_ENABLED', 'false').lower() == 'true',
+            dingtalk_stream_enabled=(
+                not mobile_lite_mode and os.getenv('DINGTALK_STREAM_ENABLED', 'false').lower() == 'true'
+            ),
             # 企业微信机器人
             wecom_corpid=os.getenv('WECOM_CORPID'),
             wecom_token=os.getenv('WECOM_TOKEN'),
@@ -2257,7 +2268,9 @@ class Config:
                 minimum=1,
             ),
             portfolio_fx_update_enabled=os.getenv('PORTFOLIO_FX_UPDATE_ENABLED', 'true').lower() == 'true',
-            screening_enabled=parse_env_bool(os.getenv('SCREENING_ENABLED'), default=False),
+            screening_enabled=(
+                mobile_lite_mode or parse_env_bool(os.getenv('SCREENING_ENABLED'), default=False)
+            ),
         )
     
     @classmethod

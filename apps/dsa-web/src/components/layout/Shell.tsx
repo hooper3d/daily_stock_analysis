@@ -8,6 +8,8 @@ import { cn } from '../../utils/cn';
 import { ThemeToggle } from '../theme/ThemeToggle';
 import { UiLanguageToggle } from '../i18n/UiLanguageToggle';
 import { useUiLanguage } from '../../contexts/UiLanguageContext';
+import { isMobileLiteMode } from '../../utils/runtimeProfile';
+import { MobileLiteShell } from './MobileLiteShell';
 
 type ShellProps = {
   children?: React.ReactNode;
@@ -19,7 +21,7 @@ export const Shell: React.FC<ShellProps> = ({ children }) => {
   const { t } = useUiLanguage();
 
   useEffect(() => {
-    if (!mobileOpen) {
+    if (isMobileLiteMode || !mobileOpen) {
       return undefined;
     }
 
@@ -34,6 +36,10 @@ export const Shell: React.FC<ShellProps> = ({ children }) => {
       window.removeEventListener('resize', handleResize);
     };
   }, [mobileOpen]);
+
+  if (isMobileLiteMode) {
+    return <MobileLiteShell>{children}</MobileLiteShell>;
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">

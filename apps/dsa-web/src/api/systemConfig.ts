@@ -65,6 +65,11 @@ export class SystemConfigConflictError extends Error {
   }
 }
 
+export interface WatchlistItem {
+  stockCode: string;
+  stockName?: string;
+}
+
 function toSnakeUpdatePayload(payload: UpdateSystemConfigRequest): Record<string, unknown> {
   return {
     config_version: payload.configVersion,
@@ -345,6 +350,15 @@ export const systemConfigApi = {
     const response = await apiClient.get<Record<string, unknown>>('/api/v1/stocks/watchlist');
     const data = toCamelCase<{ stockCodes: string[] }>(response.data);
     return data.stockCodes || [];
+  },
+
+  /**
+   * 获取自选股票的代码与名称
+   */
+  getWatchlistItems: async (): Promise<WatchlistItem[]> => {
+    const response = await apiClient.get<Record<string, unknown>>('/api/v1/stocks/watchlist');
+    const data = toCamelCase<{ items: WatchlistItem[] }>(response.data);
+    return data.items || [];
   },
 
   /**

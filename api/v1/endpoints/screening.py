@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from api.deps import get_config_dep, get_database_manager
 from api.v1.errors import api_error
 from src.config import Config
+from src.services.mobile_lite import mobile_lite_enabled
 from src.services.screening_service import ScreeningService
 from src.services.task_queue import TaskStatus as QueueTaskStatus
 from src.services.task_queue import get_task_queue
@@ -71,6 +72,13 @@ def _screening_task_not_found(task_id: str) -> HTTPException:
         "screening_screen_task_not_found",
         f"选股任务 {task_id} 不存在或已过期",
     )
+
+
+def _mobile_lite_market(config: Config, market: str) -> str:
+    normalized = (market or "cn").strip().lower()
+    if mobile_lite_enabled(config) and normalized != "cn":
+        raise api_error(400, "unsupported_market", "Mobile Lite 选股仅支持 A 股")
+    return normalized
 
 
 @router.get("/status")
@@ -137,6 +145,7 @@ def screening_start_screen_task(
     config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> ScreeningScreenAccepted:
+    market = _mobile_lite_market(config, request.market)
     task_id = uuid.uuid4().hex
     task_queue = get_task_queue()
 
@@ -152,7 +161,7 @@ def screening_start_screen_task(
 
         result = _service(config, db_manager).screen(
             strategy=request.strategy,
-            market=request.market,
+            market=market,
             max_results=request.max_results,
             selection_seed=request.variant_seed,
             progress_callback=report_progress,
@@ -167,7 +176,7 @@ def screening_start_screen_task(
     task = task_queue.submit_background_task(
         run_screen,
         stock_code="screening_screen",
-        stock_name=f"{request.strategy} / {request.market}",
+        stock_name=f"{request.strategy} / {market}",
         report_type="screening_screen",
         message="选股任务已提交",
         task_id=task_id,
@@ -179,7 +188,7 @@ def screening_start_screen_task(
         status=task.status.value if isinstance(task.status, QueueTaskStatus) else str(task.status),
         message=task.message or "选股任务已提交",
         strategy=request.strategy,
-        market=request.market,
+        market=market,
         max_results=request.max_results,
     )
 
@@ -209,9 +218,10 @@ def screening_screen(
     config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> Dict[str, Any]:
+    market = _mobile_lite_market(config, request.market)
     return _service(config, db_manager).screen(
         strategy=request.strategy,
-        market=request.market,
+        market=market,
         max_results=request.max_results,
         selection_seed=request.variant_seed,
     )
@@ -225,6 +235,7 @@ def screening_history(
     config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> Dict[str, Any]:
+    market = _mobile_lite_market(config, market) if market else market
     return _service(config, db_manager).history(
         limit=limit,
         strategy=strategy,

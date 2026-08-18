@@ -43,6 +43,7 @@ const BLOCK_LABELS: Record<ReportLanguage, Record<string, string>> = {
     news: '新闻',
     fundamentals: '基本面',
     chip: '筹码',
+    announcements: '官方公告',
   },
   en: {
     quote: 'quote',
@@ -51,6 +52,7 @@ const BLOCK_LABELS: Record<ReportLanguage, Record<string, string>> = {
     news: 'news',
     fundamentals: 'fundamentals',
     chip: 'chip',
+    announcements: 'official announcements',
   },
   ko: {
     quote: '시세',
@@ -59,6 +61,22 @@ const BLOCK_LABELS: Record<ReportLanguage, Record<string, string>> = {
     news: '뉴스',
     fundamentals: '펀더멘털',
     chip: '매물대',
+    announcements: '공식 공시',
+  },
+};
+
+const COVERAGE_LABELS: Record<ReportLanguage, Record<string, string>> = {
+  zh: {
+    valuation: '估值', growth: '成长', earnings: '财报', institution: '股东',
+    capital_flow: '资金', risk_events: '解禁', dragon_tiger: '龙虎榜', boards: '板块',
+  },
+  en: {
+    valuation: 'Valuation', growth: 'Growth', earnings: 'Earnings', institution: 'Holders',
+    capital_flow: 'Flow', risk_events: 'Unlocks', dragon_tiger: 'Top list', boards: 'Sectors',
+  },
+  ko: {
+    valuation: '가치', growth: '성장', earnings: '실적', institution: '주주',
+    capital_flow: '수급', risk_events: '보호예수', dragon_tiger: '거래명단', boards: '섹터',
   },
 };
 
@@ -334,9 +352,9 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
   const limitations = quality?.limitations?.map((item) => formatLimitation(item, reportLanguage, text)) || [];
 
   return (
-    <Card variant="bordered" padding="none" className="home-panel-card">
+    <Card variant="bordered" padding="none" className="home-panel-card mobile-analysis-context overflow-hidden">
       <details data-testid="analysis-context-summary" className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+        <summary className="grid cursor-pointer list-none gap-3 px-3 py-3 focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 sm:flex sm:items-center sm:justify-between sm:px-4">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
               <Database className="h-4 w-4" aria-hidden="true" />
@@ -351,7 +369,7 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
               </span>
             </span>
           </div>
-          <span className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <span className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto sm:justify-end sm:gap-2">
             {typeof quality?.overallScore === 'number' ? (
               <Badge variant={qualityStyle?.variant || 'default'} className="gap-1.5 shadow-none">
                 {qualityStyle ? <StatusDot tone={qualityStyle.tone} className="h-1.5 w-1.5" /> : null}
@@ -368,47 +386,49 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
               );
             })}
             {triggerSource ? (
-              <span className="home-accent-chip px-2 py-0.5 text-xs text-muted-text">
+              <span className="analysis-context-summary-extra home-accent-chip hidden px-2 py-0.5 text-xs text-muted-text md:inline-flex">
                 {text.triggerSource}: {triggerSource}
               </span>
             ) : null}
-            <span className="home-accent-chip px-2 py-0.5 text-xs text-muted-text">
+            <span className="analysis-context-summary-extra home-accent-chip hidden px-2 py-0.5 text-xs text-muted-text md:inline-flex">
               {text.inputScope}
             </span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-text transition-transform group-open:rotate-180" aria-hidden="true" />
+            <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-text transition-transform group-open:rotate-180 sm:ml-0" aria-hidden="true" />
           </span>
         </summary>
 
-        <div className="home-divider border-t px-4 pb-4 pt-3">
-          <DashboardPanelHeader
-            eyebrow={text.eyebrow}
-            title={text.title}
-            leading={(
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
-                <Database className="h-4 w-4" aria-hidden="true" />
-              </span>
-            )}
-            actions={metadataItems.length > 0 || typeof quality?.overallScore === 'number' ? (
-              <div className="hidden flex-wrap justify-end gap-2 text-xs text-muted-text md:flex">
-                {typeof quality?.overallScore === 'number' ? (
-                  <span className="home-accent-chip px-2 py-0.5">
-                    {text.qualityScore}: {quality.overallScore}/100{qualityLabel ? ` ${qualityLabel}` : ''}
-                  </span>
-                ) : null}
-                {metadataItems.map((item) => (
-                  <span key={item} className="home-accent-chip px-2 py-0.5">
-                    {item}
-                  </span>
-                ))}
-                <span className="home-accent-chip px-2 py-0.5">
-                  {text.inputScope}
+        <div className="home-divider border-t px-3 pb-3 pt-3 sm:px-4 sm:pb-4">
+          <div className="hidden md:block">
+            <DashboardPanelHeader
+              eyebrow={text.eyebrow}
+              title={text.title}
+              leading={(
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
+                  <Database className="h-4 w-4" aria-hidden="true" />
                 </span>
-              </div>
-            ) : undefined}
-          />
+              )}
+              actions={metadataItems.length > 0 || typeof quality?.overallScore === 'number' ? (
+                <div className="hidden flex-wrap justify-end gap-2 text-xs text-muted-text md:flex">
+                  {typeof quality?.overallScore === 'number' ? (
+                    <span className="home-accent-chip px-2 py-0.5">
+                      {text.qualityScore}: {quality.overallScore}/100{qualityLabel ? ` ${qualityLabel}` : ''}
+                    </span>
+                  ) : null}
+                  {metadataItems.map((item) => (
+                    <span key={item} className="home-accent-chip px-2 py-0.5">
+                      {item}
+                    </span>
+                  ))}
+                  <span className="home-accent-chip px-2 py-0.5">
+                    {text.inputScope}
+                  </span>
+                </div>
+              ) : undefined}
+            />
+          </div>
 
           {visibleCounts.length > 0 ? (
-            <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="analysis-context-counts mb-3 flex flex-wrap items-center gap-2">
               <span className="label-uppercase">{text.counts}</span>
               {visibleCounts.map(({ status, value }) => {
                 const style = STATUS_STYLE[status];
@@ -439,6 +459,7 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
             {overview.blocks.map((block) => {
               const style = STATUS_STYLE[block.status] || STATUS_STYLE.missing;
+              const coverageItems = Object.entries(block.coverage || {});
               const hasMissingReasons = Boolean(block.missingReasons?.length);
               const detail = hasMissingReasons
                 ? block.missingReasons
@@ -450,7 +471,7 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
                   .join('; ')
                 : STATUS_FALLBACK_GUIDANCE[reportLanguage][block.status];
               return (
-                <div key={block.key} className="home-subpanel p-3">
+                <div key={block.key} className="analysis-context-block home-subpanel p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{block.label}</p>
@@ -468,6 +489,19 @@ export const AnalysisContextSummary: React.FC<AnalysisContextSummaryProps> = ({
                     <p className="mt-2 text-xs leading-5 text-warning">
                       {text.warnings}: {block.warnings.join(', ')}
                     </p>
+                  ) : null}
+                  {coverageItems.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {coverageItems.map(([key, status]) => {
+                        const coverageStyle = STATUS_STYLE[status] || STATUS_STYLE.missing;
+                        return (
+                          <Badge key={key} variant={coverageStyle.variant} className="gap-1 shadow-none">
+                            <StatusDot tone={coverageStyle.tone} className="h-1.5 w-1.5" />
+                            {COVERAGE_LABELS[reportLanguage][key] || key}
+                          </Badge>
+                        );
+                      })}
+                    </div>
                   ) : null}
                   {detail ? (
                     <p className="mt-2 text-xs leading-5 text-muted-text">

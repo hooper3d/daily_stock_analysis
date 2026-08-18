@@ -232,6 +232,57 @@ class AnalyzerNewsPromptTestCase(unittest.TestCase):
         self.assertIn("接近压力且主力流出时不得追买", prompt)
         self.assertIn("洗盘观察", prompt)
 
+    def test_prompt_includes_tushare_financial_holder_and_unlock_context(self) -> None:
+        with patch.object(GeminiAnalyzer, "_init_litellm", return_value=None):
+            analyzer = GeminiAnalyzer()
+
+        context = {
+            "code": "920118",
+            "stock_name": "示例北交所股票",
+            "date": "2026-08-17",
+            "today": {},
+            "fundamental_context": {
+                "growth": {
+                    "status": "ok",
+                    "data": {
+                        "report_date": "2026-06-30",
+                        "revenue_yoy": 21.5,
+                        "net_profit_yoy": 18.0,
+                        "roe": 8.2,
+                        "gross_margin": 35.0,
+                    },
+                },
+                "institution": {
+                    "status": "ok",
+                    "data": {
+                        "report_date": "2026-06-30",
+                        "shareholder_count": 900,
+                        "previous_shareholder_count": 1000,
+                        "shareholder_count_change_pct": -10.0,
+                    },
+                },
+                "risk_events": {
+                    "status": "ok",
+                    "data": {
+                        "checked_until": "2028-08-16",
+                        "events": [
+                            {"date": "2026-08-24", "float_share": 1000000, "float_ratio": 12.5}
+                        ],
+                    },
+                },
+            },
+        }
+
+        prompt = analyzer._format_prompt(context, "示例北交所股票", news_context=None)
+
+        self.assertIn("财务成长与盈利质量", prompt)
+        self.assertIn("累计同比误写成单季度同比", prompt)
+        self.assertIn("股东户数变化", prompt)
+        self.assertIn("-10.0%", prompt)
+        self.assertIn("未来解禁风险", prompt)
+        self.assertIn("2026-08-24", prompt)
+        self.assertIn("12.5%", prompt)
+
     def test_prompt_prefers_context_news_window_days(self) -> None:
         with patch.object(GeminiAnalyzer, "_init_litellm", return_value=None):
             analyzer = GeminiAnalyzer()

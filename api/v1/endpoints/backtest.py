@@ -9,7 +9,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from api.deps import get_database_manager
+from api.deps import get_config_dep, get_database_manager
 from api.v1.schemas.backtest import (
     BacktestRunRequest,
     BacktestRunResponse,
@@ -19,6 +19,8 @@ from api.v1.schemas.backtest import (
 )
 from api.v1.schemas.common import ErrorResponse
 from src.services.backtest_service import BacktestService
+from src.config import Config
+from src.services.mobile_lite import is_a_share_analysis_target, mobile_lite_enabled
 from src.storage import DatabaseManager
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,14 @@ def _validate_analysis_date_range(
         )
 
 
+def _validate_mobile_lite_code(config: Config, code: Optional[str]) -> None:
+    if mobile_lite_enabled(config) and code and not is_a_share_analysis_target(code):
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "unsupported_market", "message": "Mobile Lite 回测仅支持 A 股"},
+        )
+
+
 @router.post(
     "/run",
     response_model=BacktestRunResponse,
@@ -55,9 +65,11 @@ def _validate_analysis_date_range(
 )
 def run_backtest(
     request: BacktestRunRequest,
+    config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> BacktestRunResponse:
     try:
+        _validate_mobile_lite_code(config, request.code)
         _validate_analysis_date_range(request.analysis_date_from, request.analysis_date_to)
         service = BacktestService(db_manager)
         stats = service.run_backtest(
@@ -104,9 +116,11 @@ def get_backtest_results(
     analysis_phase: Optional[BacktestAnalysisPhaseQuery] = Query(None, description="分析阶段过滤：premarket/intraday/postmarket/unknown"),
     page: int = Query(1, ge=1, description="页码"),
     limit: int = Query(20, ge=1, le=200, description="每页数量"),
+    config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> BacktestResultsResponse:
     try:
+        _validate_mobile_lite_code(config, code)
         _validate_analysis_date_range(analysis_date_from, analysis_date_to)
         service = BacktestService(db_manager)
         data = service.get_recent_evaluations(
@@ -207,9 +221,11 @@ def get_stock_performance(
     analysis_date_from: Optional[date] = Query(None, description="分析日期起始（含）"),
     analysis_date_to: Optional[date] = Query(None, description="分析日期结束（含）"),
     analysis_phase: Optional[BacktestAnalysisPhaseQuery] = Query(None, description="分析阶段过滤：premarket/intraday/postmarket/unknown"),
+    config: Config = Depends(get_config_dep),
     db_manager: DatabaseManager = Depends(get_database_manager),
 ) -> PerformanceMetrics:
     try:
+        _validate_mobile_lite_code(config, code)
         _validate_analysis_date_range(analysis_date_from, analysis_date_to)
         service = BacktestService(db_manager)
         summary = service.get_summary(

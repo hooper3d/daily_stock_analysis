@@ -39,11 +39,30 @@ import {
 } from '../api/screening';
 import { formatParsedApiError, getParsedApiError, toApiErrorMessage, type ParsedApiError } from '../api/error';
 import { AppPage, Button, InlineAlert, Select } from '../components/common';
+import { isMobileLiteMode } from '../utils/runtimeProfile';
 
 const MARKETS = [{ id: 'cn', label: 'A 股' }];
 const SCREEN_TASK_STORAGE_KEY = 'dsa.screening.activeScreenTask.v1';
 const SCREEN_TASK_POLL_INTERVAL_MS = 2000;
 const CUSTOM_STRATEGY_OPTION_VALUE = '__custom_strategy__';
+type ScreeningAnalysisSource = 'screening_hotspot' | 'screening_result';
+
+const buildMobileAnalysisPath = (
+  stockCode: string,
+  stockName: string,
+  selectionSource: ScreeningAnalysisSource,
+  skills: string[],
+) => {
+  const params = new URLSearchParams({
+    code: stockCode,
+    name: stockName,
+    auto: '1',
+    source: selectionSource,
+  });
+  skills.forEach((skill) => params.append('skill', skill));
+  return `/analysis?${params.toString()}`;
+};
+
 const STRATEGY_CATEGORY_LABELS: Record<string, string> = {
   framework: '综合',
   income: '收益',
@@ -813,7 +832,7 @@ const StockScreeningPage: React.FC = () => {
   const [candidates, setCandidates] = useState<ScreeningCandidate[]>([]);
   const [hotspots, setHotspots] = useState<ScreeningHotspot[]>([]);
   const [hotspotsUpdatedAt, setHotspotsUpdatedAt] = useState<string | null>(null);
-  const [hotspotsExpanded, setHotspotsExpanded] = useState(false);
+  const [hotspotsExpanded, setHotspotsExpanded] = useState(isMobileLiteMode);
   const [selectedHotspotTopic, setSelectedHotspotTopic] = useState<string | null>(null);
   const selectedHotspotTopicRef = useRef<string | null>(null);
   const hotspotDetailRequestIdRef = useRef(0);
@@ -1030,6 +1049,10 @@ const StockScreeningPage: React.FC = () => {
       return;
     }
     const stockName = String(stock.name || stockCode).trim();
+    if (isMobileLiteMode) {
+      navigate(buildMobileAnalysisPath(stockCode, stockName, 'screening_hotspot', ['hot_theme']));
+      return;
+    }
     navigate('/', {
       state: {
         stockCode,
@@ -1048,6 +1071,10 @@ const StockScreeningPage: React.FC = () => {
     }
     const stockName = String(candidate.name || stockCode).trim();
     const analysisSkills = (selectedStrategy?.analysisSkills || []).filter(Boolean);
+    if (isMobileLiteMode) {
+      navigate(buildMobileAnalysisPath(stockCode, stockName, 'screening_result', analysisSkills));
+      return;
+    }
     navigate('/', {
       state: {
         stockCode,
@@ -1252,19 +1279,28 @@ const StockScreeningPage: React.FC = () => {
   };
 
   return (
-    <AppPage className="max-w-6xl space-y-6 pb-12 pt-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-cyan text-cyan shadow-[0_0_24px_hsl(var(--primary)/0.18)]">
-            <PlusCircle className="h-4 w-4" />
-          </span>
-          <h1 className="text-2xl font-bold tracking-normal text-foreground">选股</h1>
-        </div>
+    <AppPage className="mobile-screening-page max-w-6xl space-y-6 pb-12 pt-6">
+      <div className={`mobile-screening-intro ${isMobileLiteMode ? '' : 'flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between'}`}>
+        {isMobileLiteMode ? (
+          <>
+            <h1 className="text-xl font-semibold text-foreground">选股</h1>
+            <p className="mt-1 text-sm text-secondary-text">选择策略生成 A 股候选，再结合热点题材验证。</p>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-3">
+              <span className="grid h-7 w-7 place-items-center rounded-full border-2 border-cyan text-cyan shadow-[0_0_24px_hsl(var(--primary)/0.18)]">
+                <PlusCircle className="h-4 w-4" />
+              </span>
+              <h1 className="text-2xl font-bold tracking-normal text-foreground">选股</h1>
+            </div>
 
-        <div className="inline-flex w-fit items-center gap-2 rounded-2xl border border-border/70 bg-card/80 px-4 py-2 text-sm shadow-soft-card">
-          <span className={`h-2.5 w-2.5 rounded-full ${isScreeningEnabled ? 'bg-success' : 'bg-warning'}`} />
-          <span className="font-medium text-secondary-text">{statusText}</span>
-        </div>
+            <div className="inline-flex w-fit items-center gap-2 rounded-2xl border border-border/70 bg-card/80 px-4 py-2 text-sm shadow-soft-card">
+              <span className={`h-2.5 w-2.5 rounded-full ${isScreeningEnabled ? 'bg-success' : 'bg-warning'}`} />
+              <span className="font-medium text-secondary-text">{statusText}</span>
+            </div>
+          </>
+        )}
       </div>
 
       {!enabled ? (
@@ -1290,44 +1326,80 @@ const StockScreeningPage: React.FC = () => {
 
       {error ? <InlineAlert variant="danger" title="调用失败" message={error} /> : null}
 
-      <section className="rounded-2xl border border-border/80 bg-card/95 p-4 shadow-soft-card">
-        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-orange-500/10 text-orange-500 shadow-[0_10px_30px_rgba(249,115,22,0.16)]">
-              <Flame className="h-5 w-5" />
-            </span>
-            <h2 className="text-lg font-bold tracking-normal text-foreground">热点题材</h2>
-          </div>
-          <div className="flex flex-col items-start gap-2 lg:items-end">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!isScreeningEnabled}
-                onClick={toggleHotspotsExpanded}
-              >
-                <Bookmark className="h-4 w-4" />
-                {hotspotsExpanded ? '收起热点题材' : `展开热点题材${hotspots.length ? `（${hotspots.length}）` : ''}`}
-                <ChevronDown className={`h-4 w-4 transition-transform ${hotspotsExpanded ? 'rotate-180' : ''}`} />
-              </Button>
-              {hotspotsExpanded ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                isLoading={loadingHotspots}
-                loadingText="刷新中..."
-                disabled={!isScreeningEnabled || loadingHotspots}
-                onClick={() => void loadHotspots(true)}
-              >
-                <RefreshCw className="h-4 w-4" />
-                刷新热点题材
-              </Button>
-              ) : null}
+      <section className={`mobile-screening-hotspots rounded-2xl border border-border/80 bg-card/95 p-4 shadow-soft-card ${isMobileLiteMode ? 'shadow-none' : ''}`}>
+        <div className={`mobile-screening-hotspots-header mb-4 ${isMobileLiteMode ? 'space-y-2' : 'flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between'}`}>
+          <div className={`flex ${isMobileLiteMode ? 'items-center justify-between gap-3' : 'items-start gap-3'}`}>
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className={`grid shrink-0 place-items-center rounded-full bg-orange-500/10 text-orange-500 ${isMobileLiteMode ? 'h-8 w-8' : 'h-10 w-10 shadow-[0_10px_30px_rgba(249,115,22,0.16)]'}`}>
+                <Flame className={isMobileLiteMode ? 'h-4 w-4' : 'h-5 w-5'} />
+              </span>
+              <div className="min-w-0">
+                <h2 className={`${isMobileLiteMode ? 'text-base' : 'text-lg'} font-bold tracking-normal text-foreground`}>热点题材</h2>
+                {isMobileLiteMode && hotspotsUpdatedAt ? (
+                  <p className="mt-0.5 truncate text-[11px] text-muted-text">更新 {formatHotspotUpdatedAt(hotspotsUpdatedAt)}</p>
+                ) : null}
+              </div>
             </div>
-            {hotspotsUpdatedAt ? (
-              <p className="text-xs text-secondary-text">更新于 {formatHotspotUpdatedAt(hotspotsUpdatedAt)}</p>
+            {isMobileLiteMode ? (
+              <div className="flex shrink-0 items-center gap-2">
+                {hotspotsExpanded ? (
+                  <Button
+                    variant="secondary"
+                    className="h-11 w-11 px-0"
+                    aria-label="刷新热点题材"
+                    isLoading={loadingHotspots}
+                    loadingText=""
+                    disabled={!isScreeningEnabled || loadingHotspots}
+                    onClick={() => void loadHotspots(true)}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  className="h-11 min-w-11 gap-1 px-2.5"
+                  aria-label={hotspotsExpanded ? '收起热点题材' : `展开热点题材${hotspots.length ? `（${hotspots.length}）` : ''}`}
+                  disabled={!isScreeningEnabled}
+                  onClick={toggleHotspotsExpanded}
+                >
+                  {!hotspotsExpanded && hotspots.length ? <span className="text-xs tabular-nums">{hotspots.length}</span> : null}
+                  <ChevronDown className={`h-4 w-4 transition-transform ${hotspotsExpanded ? 'rotate-180' : ''}`} />
+                </Button>
+              </div>
             ) : null}
           </div>
+          {!isMobileLiteMode ? (
+            <div className="flex flex-col items-start gap-2 lg:items-end">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!isScreeningEnabled}
+                  onClick={toggleHotspotsExpanded}
+                >
+                  <Bookmark className="h-4 w-4" />
+                  {hotspotsExpanded ? '收起热点题材' : `展开热点题材${hotspots.length ? `（${hotspots.length}）` : ''}`}
+                  <ChevronDown className={`h-4 w-4 transition-transform ${hotspotsExpanded ? 'rotate-180' : ''}`} />
+                </Button>
+                {hotspotsExpanded ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isLoading={loadingHotspots}
+                    loadingText="刷新中..."
+                    disabled={!isScreeningEnabled || loadingHotspots}
+                    onClick={() => void loadHotspots(true)}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    刷新热点题材
+                  </Button>
+                ) : null}
+              </div>
+              {hotspotsUpdatedAt ? (
+                <p className="text-xs text-secondary-text">更新于 {formatHotspotUpdatedAt(hotspotsUpdatedAt)}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         {hotspotsExpanded && hotspotError ? (
@@ -1341,7 +1413,7 @@ const StockScreeningPage: React.FC = () => {
             暂无热点数据，点击“刷新热点题材”获取。
           </div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div className={isMobileLiteMode ? 'divide-y divide-border border-y border-border' : 'grid gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'}>
             {hotspots.map((item, index) => {
               const selected = selectedHotspotTopic === item.topic;
               const strength = getHotspotStrength(item, index);
@@ -1350,43 +1422,66 @@ const StockScreeningPage: React.FC = () => {
               return (
               <button
                 key={`${item.topic}-${item.rank ?? ''}`}
-                className={`group relative min-h-[116px] overflow-hidden rounded-xl border px-3 py-3 text-left transition-all ${
-                  selected
-                    ? 'border-orange-400 bg-gradient-to-br from-orange-500/10 via-card to-card shadow-[0_0_0_1px_rgba(249,115,22,0.16),0_18px_44px_rgba(249,115,22,0.14)]'
-                    : 'border-border/80 bg-card hover:-translate-y-0.5 hover:border-orange-300/70 hover:shadow-soft-card'
+                className={`group relative w-full overflow-hidden text-left transition-colors ${
+                  isMobileLiteMode
+                    ? `min-h-[92px] px-1 py-3 ${selected ? 'bg-orange-500/[0.06]' : 'bg-transparent'}`
+                    : `min-h-[116px] rounded-xl border px-3 py-3 ${selected
+                      ? 'border-orange-400 bg-gradient-to-br from-orange-500/10 via-card to-card shadow-[0_0_0_1px_rgba(249,115,22,0.16),0_18px_44px_rgba(249,115,22,0.14)]'
+                      : 'border-border/80 bg-card hover:-translate-y-0.5 hover:border-orange-300/70 hover:shadow-soft-card'}`
                 }`}
                 type="button"
                 onClick={() => handleHotspotSelect(item.topic)}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
+                  <div className={`flex min-w-0 items-start ${isMobileLiteMode ? 'gap-2.5' : 'gap-3'}`}>
                     <span
                       className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${
-                        index < 3 ? 'bg-orange-500 text-white shadow-[0_8px_24px_rgba(249,115,22,0.24)]' : 'bg-surface text-secondary-text'
+                        index < 3 ? `bg-orange-500 text-white ${isMobileLiteMode ? '' : 'shadow-[0_8px_24px_rgba(249,115,22,0.24)]'}` : 'bg-surface text-secondary-text'
                       }`}
                     >
                       {index + 1}
                     </span>
-                    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${iconMeta.className}`}>
+                    <span className={`grid shrink-0 place-items-center rounded-full ${isMobileLiteMode ? 'h-8 w-8' : 'h-9 w-9'} ${iconMeta.className}`}>
                       <Icon className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-foreground">{item.name || item.topic}</p>
-                      <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${strength.className}`}>
-                        {strength.label}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <p className="truncate text-sm font-bold text-foreground">{item.name || item.topic}</p>
+                        {isMobileLiteMode ? (
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${strength.className}`}>
+                            {strength.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      {isMobileLiteMode ? (
+                        <>
+                          <p className="mt-2 truncate text-xs text-secondary-text">
+                            涨跌 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.changePct)}%</strong>
+                            <span className="px-1.5 text-muted-text">·</span>
+                            趋势 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.trendScore)}</strong>
+                            <span className="px-1.5 text-muted-text">·</span>
+                            持续 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.persistenceScore)}</strong>
+                          </p>
+                          <p className="mt-1 truncate text-[11px] text-muted-text">{getHotspotSampleText(item)} · 龙头 {getHotspotLeadersText(item)}</p>
+                        </>
+                      ) : (
+                        <span className={`mt-1 inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${strength.className}`}>
+                          {strength.label}
+                        </span>
+                      )}
                     </div>
                   </div>
-                  <span className="shrink-0 text-2xl font-black leading-none text-orange-500">
-                    {formatNumber(item.heatScore, 0)}
+                  <span className="shrink-0 text-right">
+                    <strong className={`${isMobileLiteMode ? 'text-xl' : 'text-2xl'} block font-black leading-none text-orange-500`}>{formatNumber(item.heatScore, 0)}</strong>
+                    {isMobileLiteMode ? <span className="mt-1 block text-[10px] text-muted-text">热度</span> : null}
                   </span>
                 </div>
-                <div className="mt-4 grid max-w-[72%] gap-1 text-[11px] text-secondary-text">
+                <div className={`mt-4 max-w-[72%] gap-1 text-[11px] text-secondary-text ${isMobileLiteMode ? 'hidden' : 'grid'}`}>
                   <span>涨跌幅 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.changePct)}%</strong></span>
                   <span>趋势 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.trendScore)}</strong> · 持续 <strong className="font-semibold text-foreground">{formatHotspotMetric(item.persistenceScore)}</strong></span>
                   <span>{getHotspotSampleText(item)} · 龙头 {getHotspotLeadersText(item)}</span>
                 </div>
-                <div className="absolute bottom-3 right-3 opacity-95 transition-transform group-hover:scale-105">
+                <div className={`absolute bottom-3 right-3 opacity-95 transition-transform group-hover:scale-105 ${isMobileLiteMode ? 'hidden' : ''}`}>
                   <MiniSparkline score={item.heatScore} selected={selected} />
                 </div>
               </button>
@@ -1396,7 +1491,7 @@ const StockScreeningPage: React.FC = () => {
         )}
 
         {hotspotsExpanded && selectedHotspotTopic ? (
-          <div className="mt-4 rounded-xl border border-border/80 bg-surface/80 p-4">
+          <div className={`mt-4 border-border/80 ${isMobileLiteMode ? 'border-t pt-4' : 'rounded-xl border bg-surface/80 p-4'}`}>
             <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">
@@ -1538,33 +1633,35 @@ const StockScreeningPage: React.FC = () => {
         ) : null}
       </section>
 
-      <section className="rounded-2xl border border-cyan/35 bg-card/95 p-4 shadow-soft-card">
+      <section className="mobile-screening-runner rounded-2xl border border-cyan/35 bg-card/95 p-4 shadow-soft-card">
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <h2 className={`flex items-center gap-2 font-semibold text-foreground ${isMobileLiteMode ? 'text-base' : 'text-sm'}`}>
             <SlidersHorizontal className="h-4 w-4 text-cyan" />
             运行选股
-          </div>
+          </h2>
           <span className="rounded-full border border-cyan/30 bg-cyan/10 px-3 py-1 text-xs font-semibold text-cyan">
             {selectedStrategyTag}
           </span>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr_180px_auto] lg:items-end">
-          <label className="space-y-2 text-xs font-medium text-secondary-text">
-            市场
-            <select
-              className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-foreground outline-none transition-colors focus:border-cyan"
-              value={market}
-              disabled={loading}
-              onChange={(event) => handleMarketChange(event.target.value)}
-            >
-              {MARKETS.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!isMobileLiteMode ? (
+            <label className="space-y-2 text-xs font-medium text-secondary-text">
+              市场
+              <select
+                className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-foreground outline-none transition-colors focus:border-cyan"
+                value={market}
+                disabled={loading}
+                onChange={(event) => handleMarketChange(event.target.value)}
+              >
+                {MARKETS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
           <div className="space-y-2 text-xs font-medium text-secondary-text">
             <label htmlFor="screening-strategy">策略</label>
@@ -1627,7 +1724,7 @@ const StockScreeningPage: React.FC = () => {
           </Button>
         </div>
 
-        <div className="mt-3 rounded-xl border border-border/75 bg-surface/55 px-3 py-2 text-xs leading-5 text-secondary-text">
+        <div className="mobile-screening-description mt-3 rounded-xl border border-border/75 bg-surface/55 px-3 py-2 text-xs leading-5 text-secondary-text">
           {strategyLoadError
             ? strategyLoadError
             : selectedStrategy?.description || '策略会先执行硬过滤和因子评分，再进行风险与组合约束。'}
@@ -1702,6 +1799,50 @@ const StockScreeningPage: React.FC = () => {
         {candidates.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-surface/70 px-5 py-10 text-center">
             <p className="text-sm font-medium text-foreground">暂无符合条件的候选</p>
+          </div>
+        ) : isMobileLiteMode ? (
+          <div className="divide-y divide-border border-y border-border">
+            {candidates.map((item) => {
+              const expanded = expandedCode === item.code;
+              return (
+                <article key={`${item.rank}-${item.code}`} className="py-4">
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() => setExpandedCode(expanded ? null : item.code)}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <strong className="truncate text-sm text-foreground">{item.name || item.code}</strong>
+                          <span className="text-xs text-muted-text">{item.code}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-secondary-text">{item.industry || '行业未知'} · 涨跌 {formatNumber(item.changePct)}%</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <strong className="text-base text-cyan">{formatScore(item.score)}</strong>
+                        <p className={`mt-1 text-[11px] font-semibold ${getRiskClassName(item.riskLevel)}`}>
+                          {getRiskLabel(item.riskLevel)}
+                        </p>
+                      </div>
+                    </div>
+                    <p className={`mt-3 text-sm leading-6 text-secondary-text ${expanded ? '' : 'line-clamp-2'}`}>
+                      {getCandidateReason(item)}
+                    </p>
+                    <span className="mt-2 inline-flex text-xs font-medium text-cyan">{expanded ? '收起详情' : '查看详情'}</span>
+                  </button>
+                  {expanded ? (
+                    <div className="mt-3 space-y-3 border-t border-border pt-3 text-sm">
+                      <p className="text-secondary-text">操作信号：<span className="text-foreground">{getSignal(item)}</span></p>
+                      <p className="text-secondary-text">风险标签：<span className="text-foreground">{[...(item.riskFlags || []), ...(item.llmRisks || [])].join('，') || '无'}</span></p>
+                      <Button variant="outline" className="w-full" onClick={() => handleAnalyzeCandidate(item)}>
+                        进一步深度分析
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-border">

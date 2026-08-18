@@ -1,20 +1,24 @@
 import type React from 'react';
 import type {
+  AnalysisContextPackOverviewDataQuality,
   ReportDetails as ReportDetailsType,
   ReportMeta,
   ReportSummary as ReportSummaryType,
 } from '../../types/analysis';
+import { ShieldCheck } from 'lucide-react';
 import { Badge, Button, Card, ScoreGauge } from '../common';
 import { formatDateTime } from '../../utils/format';
 import { getMarketPhaseSummaryLabel, getPartialBarLabel } from '../../utils/marketPhase';
 import { getReportText, normalizeReportLanguage } from '../../utils/reportLanguage';
 import { useUiLanguage } from '../../contexts/UiLanguageContext';
+import { isMobileLiteMode } from '../../utils/runtimeProfile';
 import { ShareImageButton } from './ShareImageButton';
 
 interface ReportOverviewProps {
   meta: ReportMeta;
   summary: ReportSummaryType;
   details?: ReportDetailsType;
+  dataQuality?: AnalysisContextPackOverviewDataQuality | null;
   isHistory?: boolean;
   watchlist?: {
     isInWatchlist: (code: string) => boolean;
@@ -41,6 +45,31 @@ type PreparedBoard = {
   name: string;
   signal?: BoardSignal;
 };
+
+const DATA_QUALITY_TEXT = {
+  zh: {
+    label: '数据质量',
+    level: { good: '良好', usable: '可用', limited: '受限', poor: '较差' },
+    dimensions: { market: '行情技术', fundamentals: '基本面', information: '资讯公告' },
+  },
+  en: {
+    label: 'Data quality',
+    level: { good: 'Good', usable: 'Usable', limited: 'Limited', poor: 'Poor' },
+    dimensions: { market: 'Market', fundamentals: 'Fundamentals', information: 'Information' },
+  },
+  ko: {
+    label: '데이터 품질',
+    level: { good: '양호', usable: '사용 가능', limited: '제한적', poor: '미흡' },
+    dimensions: { market: '시세·기술', fundamentals: '펀더멘털', information: '정보·공시' },
+  },
+} as const;
+
+const DATA_QUALITY_VARIANT = {
+  good: 'success',
+  usable: 'info',
+  limited: 'warning',
+  poor: 'danger',
+} as const;
 
 const normalizeBoardName = (value?: string): string =>
   (value || '').trim().replace(/\s+/g, ' ');
@@ -166,6 +195,7 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
   meta,
   summary,
   details,
+  dataQuality,
   watchlist,
 }) => {
   const { t } = useUiLanguage();
@@ -179,6 +209,16 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
     .filter((board) => normalizeBoardName(board?.name).length > 0);
   const boardSignals = buildBoardSignalMaps(details);
   const preparedRelatedBoards = buildPreparedRelatedBoards(relatedBoards, boardSignals);
+  const ReportTitle = isMobileLiteMode ? 'h1' : 'h2';
+  const SentimentTitle = isMobileLiteMode ? 'h2' : 'h3';
+  const dataQualityText = DATA_QUALITY_TEXT[reportLanguage];
+  const dataQualityLevel = dataQuality?.level || undefined;
+  const dataQualityLabel = dataQualityLevel ? dataQualityText.level[dataQualityLevel] : undefined;
+  const dataQualityDimensions = (['market', 'fundamentals', 'information'] as const)
+    .map((key) => ({ key, score: dataQuality?.dimensionScores?.[key] }))
+    .filter((item): item is { key: 'market' | 'fundamentals' | 'information'; score: number } => (
+      typeof item.score === 'number'
+    ));
 
   const getPriceChangeStyle = (changePct: number | undefined): React.CSSProperties | undefined => {
     if (changePct === undefined || changePct === null) {
@@ -254,9 +294,9 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
             <div className="mb-5 flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-[28px] font-bold leading-tight text-foreground">
+                  <ReportTitle className="text-[28px] font-bold leading-tight text-foreground">
                     {meta.stockName || meta.stockCode}
-                  </h2>
+                  </ReportTitle>
                   {/* 价格和涨跌幅 */}
                   {meta.currentPrice != null && (
                     <div className="flex items-baseline gap-2">
@@ -290,16 +330,58 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
                     {formatDateTime(meta.createdAt)}
                   </span>
                 </div>
+                {typeof dataQuality?.overallScore === 'number' ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <Badge
+                      data-testid="report-data-quality"
+                      variant={dataQualityLevel ? DATA_QUALITY_VARIANT[dataQualityLevel] : 'default'}
+                      className="gap-2 px-3 py-1.5 text-xs shadow-none"
+                      aria-label={`${dataQualityText.label} ${dataQuality.overallScore}/100${dataQualityLabel ? ` ${dataQualityLabel}` : ''}`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{dataQualityText.label}</span>
+                      <span className="font-semibold">
+                        {dataQuality.overallScore}/100{dataQualityLabel ? ` · ${dataQualityLabel}` : ''}
+                      </span>
+                    </Badge>
+                    {dataQualityDimensions.length ? (
+                      <span data-testid="report-data-quality-dimensions" className="text-xs text-muted-text">
+                        {dataQualityDimensions.map(({ key, score }) => (
+                          `${dataQualityText.dimensions[key]} ${score}`
+                        )).join(' · ')}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-              <ShareImageButton
-                recordId={meta.id}
-                reportTitle={`${meta.stockName || meta.stockCode}-${meta.stockCode}`}
-                reportLanguage={reportLanguage}
-              />
+              {!isMobileLiteMode ? (
+                <ShareImageButton
+                  recordId={meta.id}
+                  reportTitle={`${meta.stockName || meta.stockCode}-${meta.stockCode}`}
+                  reportLanguage={reportLanguage}
+                />
+              ) : null}
             </div>
 
+            {isMobileLiteMode ? (
+              <div className="grid grid-cols-2 gap-4 border-t border-border py-4">
+                <section className="min-w-0">
+                  <h2 className="text-xs font-medium text-success">{text.actionAdvice}</h2>
+                  <p className="mt-1 text-sm leading-6 text-foreground">
+                    {summary.operationAdvice || text.noAdvice}
+                  </p>
+                </section>
+                <section className="min-w-0 border-l border-border pl-4">
+                  <h2 className="text-xs font-medium text-warning">{text.trendPrediction}</h2>
+                  <p className="mt-1 text-sm leading-6 text-foreground">
+                    {summary.trendPrediction || text.noPrediction}
+                  </p>
+                </section>
+              </div>
+            ) : null}
+
             {/* 关键结论 */}
-            <div className="home-divider border-t pt-5">
+            <div className={`home-divider border-t pt-5 ${isMobileLiteMode ? 'pb-1' : ''}`}>
               <span className="label-uppercase">{text.keyInsights}</span>
               <p className="mt-2 max-w-[62ch] whitespace-pre-wrap text-left text-[15px] leading-7 text-foreground">
                 {summary.analysisSummary || text.noAnalysisSummary}
@@ -307,7 +389,7 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
             </div>
           </Card>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          {!isMobileLiteMode ? <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             {/* 操作建议 */}
             <Card
               variant="bordered"
@@ -353,7 +435,7 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
                 </div>
               </div>
             </Card>
-          </div>
+          </div> : null}
 
           {preparedRelatedBoards.length > 0 && (
             <Card variant="bordered" padding="sm" className="home-panel-card min-w-0 max-w-full text-left">
@@ -395,7 +477,7 @@ export const ReportOverview: React.FC<ReportOverviewProps> = ({
           )}
           <Card variant="bordered" padding="md" className="home-panel-card home-rail-card !overflow-visible">
             <div className="text-center">
-              <h3 className="mb-5 text-sm font-medium tracking-wide text-foreground">{text.marketSentiment}</h3>
+              <SentimentTitle className="mb-5 text-sm font-medium tracking-wide text-foreground">{text.marketSentiment}</SentimentTitle>
               <ScoreGauge score={summary.sentimentScore} size="lg" language={reportLanguage} />
             </div>
           </Card>

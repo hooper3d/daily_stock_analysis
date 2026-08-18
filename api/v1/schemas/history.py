@@ -200,6 +200,7 @@ class AnalysisContextPackOverviewBlock(BaseModel):
     source: Optional[str] = Field(None, description="数据来源")
     warnings: List[str] = Field(default_factory=list, description="数据块告警码")
     missing_reasons: List[str] = Field(default_factory=list, description="缺失原因")
+    coverage: Dict[str, str] = Field(default_factory=dict, description="子能力低敏覆盖状态")
 
 
 class AnalysisContextPackOverviewCounts(BaseModel):
@@ -232,6 +233,8 @@ class AnalysisContextPackOverviewDataQuality(BaseModel):
     )
     block_scores: Dict[str, int] = Field(default_factory=dict, description="固定数据块质量分")
     limitations: List[str] = Field(default_factory=list, description="低敏数据限制说明")
+    scoring_version: Optional[str] = Field(None, description="质量评分口径版本")
+    dimension_scores: Dict[str, int] = Field(default_factory=dict, description="质量维度分")
 
 
 class AnalysisContextPackOverview(BaseModel):
@@ -390,10 +393,18 @@ class WatchlistRequest(BaseModel):
     stock_code: str = Field(..., description="股票代码", min_length=1)
 
 
+class WatchlistItem(BaseModel):
+    """自选股票基础信息。"""
+
+    stock_code: str = Field(..., description="股票代码")
+    stock_name: Optional[str] = Field(None, description="股票名称")
+
+
 class WatchlistResponse(BaseModel):
     """自选队列响应"""
 
     stock_codes: List[str] = Field(default_factory=list, description="当前自选队列股票代码列表")
+    items: List[WatchlistItem] = Field(default_factory=list, description="自选股票基础信息列表")
     message: str = Field(..., description="操作结果描述")
 
 

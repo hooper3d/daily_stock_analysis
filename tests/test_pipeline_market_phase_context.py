@@ -203,6 +203,11 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
         chip_data = {"concentration": "medium"}
         fundamental_context = {"market": "cn", "pe": 28}
         news_context = "news summary"
+        announcement_context = {
+            "status": "ok",
+            "record_count": 2,
+            "announcements": [{"title": "半年度报告"}, {"title": "董事会决议"}],
+        }
 
         artifacts = pipeline._build_legacy_analysis_artifacts(
             code="600519",
@@ -217,6 +222,7 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
             fundamental_context=fundamental_context,
             news_context=news_context,
             news_result_count=3,
+            announcement_context=announcement_context,
             query_id="q-legacy",
         )
 
@@ -232,6 +238,7 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
         self.assertIs(artifacts.fundamental_context, fundamental_context)
         self.assertEqual(artifacts.news_context, news_context)
         self.assertEqual(artifacts.news_result_count, 3)
+        self.assertEqual(artifacts.announcement_context, announcement_context)
         self.assertEqual(
             artifacts.metadata,
             {"query_id": "q-legacy", "trigger_source": "api"},
@@ -275,6 +282,11 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
             "chip_distribution": chip_distribution,
             "news_context": "prefetched news",
         }
+        announcement_context = {
+            "status": "ok",
+            "record_count": 1,
+            "announcements": [{"title": "半年度报告"}],
+        }
 
         artifacts = pipeline._build_agent_analysis_artifacts(
             code="600519",
@@ -283,6 +295,7 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
             phase=phase,
             initial_context=initial_context,
             fundamental_context=fundamental_context,
+            announcement_context=announcement_context,
             query_id="q-agent",
         )
 
@@ -307,7 +320,8 @@ class PipelineMarketPhaseContextTestCase(unittest.TestCase):
         self.assertIs(artifacts.chip_data, chip_distribution)
         self.assertIs(artifacts.fundamental_context, fundamental_context)
         self.assertEqual(artifacts.news_context, "prefetched news")
-        self.assertIsNone(artifacts.news_result_count)
+        self.assertEqual(artifacts.news_result_count, 1)
+        self.assertEqual(artifacts.announcement_context, announcement_context)
         self.assertEqual(
             artifacts.metadata,
             {"query_id": "q-agent", "trigger_source": "system"},

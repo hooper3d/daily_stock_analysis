@@ -10,8 +10,9 @@ import { isParsedApiError } from '../api/error';
 import { useAuth } from '../hooks';
 import { useUiLanguage } from '../contexts/UiLanguageContext';
 import { SettingsAlert } from '../components/settings';
+import { isMobileLiteMode } from '../utils/runtimeProfile';
 
-const LoginPage: React.FC = () => {
+const StandardLoginPage: React.FC = () => {
   const { login, passwordSet, setupState } = useAuth();
   const { t } = useUiLanguage();
   const navigate = useNavigate();
@@ -270,5 +271,111 @@ const LoginPage: React.FC = () => {
     </div>
   );
 };
+
+const MobileLiteLoginPage: React.FC = () => {
+  const { login, passwordSet, setupState } = useAuth();
+  const { t } = useUiLanguage();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | ParsedApiError | null>(null);
+  const isFirstTime = setupState === 'no_password' || !passwordSet;
+  const rawRedirect = searchParams.get('redirect') ?? '';
+  const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
+
+  useEffect(() => {
+    document.title = t('login.pageTitle');
+  }, [t]);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    if (isFirstTime && password !== passwordConfirm) {
+      setError(t('login.passwordMismatch'));
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await login(password, isFirstTime ? passwordConfirm : undefined);
+      if (result.success) {
+        navigate(redirect, { replace: true });
+      } else {
+        setError(result.error ?? t('login.loginFailed'));
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="mobile-lite-login min-h-screen bg-background px-5 py-10 text-foreground">
+      <div className="mx-auto w-full max-w-sm">
+        <div className="mb-12 flex items-center justify-between border-b border-border pb-4">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <TrendingUp className="h-4 w-4 text-primary" aria-hidden="true" />
+            <span>A股分析</span>
+          </div>
+          <UiLanguageToggle />
+        </div>
+
+        <div className="mb-8">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {isFirstTime ? t('login.setupTitle') : t('login.adminLogin')}
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-secondary-text">
+            {isFirstTime ? t('login.setupDescription') : t('login.loginDescription')}
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <Input
+            id="password"
+            type="password"
+            allowTogglePassword
+            label={isFirstTime ? t('login.adminPassword') : t('login.loginPassword')}
+            placeholder={isFirstTime ? t('login.setupPasswordPlaceholder') : t('login.loginPasswordPlaceholder')}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            disabled={isSubmitting}
+            autoFocus
+            autoComplete={isFirstTime ? 'new-password' : 'current-password'}
+          />
+          {isFirstTime ? (
+            <Input
+              id="passwordConfirm"
+              type="password"
+              allowTogglePassword
+              label={t('login.confirmPassword')}
+              placeholder={t('login.confirmPasswordPlaceholder')}
+              value={passwordConfirm}
+              onChange={(event) => setPasswordConfirm(event.target.value)}
+              disabled={isSubmitting}
+              autoComplete="new-password"
+            />
+          ) : null}
+          {error ? (
+            <SettingsAlert
+              title={isFirstTime ? t('login.setupFailed') : t('login.validationFailed')}
+              message={isParsedApiError(error) ? error.message : error}
+              variant="error"
+            />
+          ) : null}
+          <Button type="submit" variant="primary" size="lg" className="h-11 w-full rounded-md" disabled={isSubmitting}>
+            {isSubmitting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : null}
+            {isSubmitting
+              ? (isFirstTime ? t('login.setupSubmitting') : t('login.loginSubmitting'))
+              : (isFirstTime ? t('login.setupSubmit') : t('login.loginSubmit'))}
+          </Button>
+        </form>
+      </div>
+    </main>
+  );
+};
+
+const LoginPage = isMobileLiteMode ? MobileLiteLoginPage : StandardLoginPage;
 
 export default LoginPage;

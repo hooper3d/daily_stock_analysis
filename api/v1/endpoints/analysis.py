@@ -78,6 +78,7 @@ from src.services.stock_code_utils import is_code_like, resolve_index_stock_code
 from src.report_language import get_localized_stock_name, normalize_report_language
 from src.schemas.decision_action import build_action_fields
 from src.services.name_to_code_resolver import resolve_name_to_code
+from src.services.mobile_lite import is_a_share_analysis_target, mobile_lite_enabled
 from src.services.task_queue import (
     get_task_queue,
     DuplicateTaskError,
@@ -344,19 +345,34 @@ def trigger_analysis(
                 "validation_error",
                 "同步模式仅支持单只股票分析，请使用 async_mode=true 进行批量分析",
             )
-        return _handle_sync_analysis(stock_codes[0], request)
+        return _handle_sync_analysis(stock_codes[0], request, config)
 
     # Async mode submits one task per stock.
-    return _handle_async_analysis_batch(stock_codes, request)
+    if mobile_lite_enabled(config):
+        unsupported = [code for code in stock_codes if not is_a_share_analysis_target(code)]
+        if unsupported:
+            raise api_error(
+                400,
+                "unsupported_market",
+                f"Mobile Lite 仅支持 A 股，无法分析：{', '.join(unsupported)}",
+            )
+        if len(stock_codes) > 1:
+            raise api_error(400, "validation_error", "Mobile Lite 每次仅支持分析一只股票")
+        if request.skills:
+            raise api_error(400, "unsupported_feature", "Mobile Lite 不启用 Agent 策略")
+
+    return _handle_async_analysis_batch(stock_codes, request, config)
 
 
 def _handle_async_analysis_batch(
     stock_codes: list,
-    request: AnalyzeRequest
+    request: AnalyzeRequest,
+    config: Optional[Config] = None,
 ) -> JSONResponse:
     """
     Handle asynchronous analysis requests, including batch submission.
     """
+    config = config or get_config_dep()
     task_queue = get_task_queue()
     
     # Preserve metadata for single-stock requests. For batch requests,
@@ -368,7 +384,7 @@ def _handle_async_analysis_batch(
     stock_name = request.stock_name if is_single else None
     original_query = request.original_query if (is_single or preserve_batch_metadata) else None
     selection_source = request.selection_source if (is_single or preserve_batch_metadata) else None
-    notify = getattr(request, "notify", True)
+    notify = False if mobile_lite_enabled(config) else getattr(request, "notify", True)
     skills = getattr(request, "skills", None)
     analysis_phase = request.analysis_phase
     report_language = normalize_report_language(getattr(request, "report_language", None), default="")
@@ -452,7 +468,8 @@ def _handle_async_analysis_batch(
 
 def _handle_sync_analysis(
     stock_code: str,
-    request: AnalyzeRequest
+    request: AnalyzeRequest,
+    config: Optional[Config] = None,
 ) -> AnalysisResultResponse:
     """
     处理同步分析请求
@@ -462,8 +479,15 @@ def _handle_sync_analysis(
     import uuid
     from src.services.analysis_service import AnalysisService
     
+    config = config or get_config_dep()
     query_id = uuid.uuid4().hex
     
+    if mobile_lite_enabled(config):
+        if not is_a_share_analysis_target(stock_code):
+            raise api_error(400, "unsupported_market", f"Mobile Lite 仅支持 A 股，无法分析：{stock_code}")
+        if request.skills:
+            raise api_error(400, "unsupported_feature", "Mobile Lite 不启用 Agent 策略")
+
     try:
         service = AnalysisService()
         result = service.analyze_stock(
@@ -471,7 +495,7 @@ def _handle_sync_analysis(
             report_type=request.report_type,
             force_refresh=request.force_refresh,
             query_id=query_id,
-            send_notification=getattr(request, "notify", True),
+            send_notification=False if mobile_lite_enabled(config) else getattr(request, "notify", True),
             skills=getattr(request, "skills", None),
             analysis_phase=request.analysis_phase,
             report_language=getattr(request, "report_language", None),
@@ -538,9 +562,17 @@ def trigger_market_review(
     request = request or MarketReviewRequest()
 
     runtime_config = _with_request_report_language(config, request.report_language)
-    effective_region = request.region or (
-        normalize_market_review_region_lenient(runtime_config.market_review_region) or "cn"
-    )
+    if mobile_lite_enabled(runtime_config):
+        requested_region = normalize_market_review_region_lenient(request.region) if request.region else "cn"
+        if requested_region != "cn":
+            raise api_error(400, "unsupported_market", "Mobile Lite 大盘复盘仅支持 A 股")
+        effective_region = "cn"
+        send_notification = False
+    else:
+        effective_region = request.region or (
+            normalize_market_review_region_lenient(runtime_config.market_review_region) or "cn"
+        )
+        send_notification = request.send_notification
 
     lock_token = _try_acquire_market_review_lock(runtime_config)
     if lock_token is None:
@@ -553,11 +585,11 @@ def trigger_market_review(
             "task_id=%s region=%s send_notification=%s",
             task_id,
             effective_region,
-            request.send_notification,
+            send_notification,
         )
         task = get_task_queue().submit_background_task(
             lambda: _run_market_review_background(
-                request.send_notification,
+                send_notification,
                 effective_region=effective_region,
                 lock_token=lock_token,
                 config=runtime_config,
@@ -575,8 +607,12 @@ def trigger_market_review(
 
     return MarketReviewAccepted(
         status="accepted",
-        message="大盘复盘任务已提交，完成后会保存报告并按配置推送通知",
-        send_notification=request.send_notification,
+        message=(
+            "大盘复盘任务已提交，完成后会保存报告"
+            if not send_notification
+            else "大盘复盘任务已提交，完成后会保存报告并按配置推送通知"
+        ),
+        send_notification=send_notification,
         region=effective_region,
         task_id=task.task_id,
         trace_id=_get_task_trace_id(task),

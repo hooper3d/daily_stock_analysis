@@ -276,6 +276,14 @@ const settingsHelpZhCN: SettingsHelpMap = {
     impact: ['影响部分 A 股基础数据、股票列表和相关增强数据获取。'],
     notes: ['不要把 token 提交到仓库或公开日志。'],
   },
+  'settings.data_source.TUSHARE_RATE_LIMIT_PER_MINUTE': {
+    title: 'Tushare 每分钟调用上限',
+    summary: '限制单个服务进程每分钟发往 Tushare 的请求数量。',
+    usage: '按当前 Tushare 套餐填写正整数，默认 80。达到上限后增强数据会立即降级，不会等待下一分钟。',
+    valueNotes: ['设置过低会增加 AkShare 降级次数；设置过高可能触发 Tushare 服务端限流。'],
+    impact: ['影响财务、资金流、融资融券及解禁等 Tushare 增强数据的调用频率。'],
+    notes: ['该限制按服务进程独立计算，多进程部署需结合总实例数评估。'],
+  },
   'settings.data_source.TICKFLOW_API_KEY': {
     title: 'TickFlow API Key',
     summary: '用于启用 TickFlow A 股日 K、实时行情、股票列表/名称与大盘复盘增强数据。',
@@ -636,6 +644,20 @@ const settingsHelpZhCN: SettingsHelpMap = {
     notes: [
       '保存后需要重启相关进程才会生效。',
       '不要把该开关理解为当前 Web 设置页的即时启停按钮。',
+    ],
+  },
+  'settings.system.MOBILE_LITE_MODE': {
+    title: '个人移动精简模式',
+    summary: '将服务限制为个人使用的 A 股核心流程，并收窄公开 API 和页面入口。',
+    usage: '部署移动版时设为 true，并在构建 Web 前设置 VITE_MOBILE_LITE=true。',
+    valueNotes: [
+      'true 仅保留登录、自选、分析、进度、报告、历史、A 股复盘、选股和回测。',
+      'false 保持原项目的完整功能与界面。',
+    ],
+    impact: ['影响服务重启后的 API 路由和前端构建产物。'],
+    notes: [
+      '这是部署配置，不在 Web 设置页中修改。',
+      '切换后必须重启后端；前端模式变化还需要重新构建。',
     ],
   },
   'settings.system.WEBUI_AUTO_BUILD': {
@@ -1482,6 +1504,14 @@ const settingsHelpEnUS: SettingsHelpMap = {
     impact: ['Affects some A-share base data, stock lists, and enrichment data.'],
     notes: ['Do not commit the token or print it in public logs.'],
   },
+  'settings.data_source.TUSHARE_RATE_LIMIT_PER_MINUTE': {
+    title: 'Tushare Calls per Minute',
+    summary: 'Limits Tushare requests made by each service process per minute.',
+    usage: 'Use a positive integer that matches the current Tushare plan. The default is 80; excess enrichment calls fail open immediately.',
+    valueNotes: ['A low value increases AkShare fallback usage; a high value may trigger upstream throttling.'],
+    impact: ['Affects Tushare financial, capital-flow, margin-financing, and share-unlock enrichment calls.'],
+    notes: ['The counter is process-local, so account for the number of workers in multi-process deployments.'],
+  },
   'settings.data_source.TICKFLOW_API_KEY': {
     title: 'TickFlow API Key',
     summary: 'Enables optional TickFlow A-share daily K-lines, realtime quotes, stock list/name lookup, and market-review data.',
@@ -1825,6 +1855,20 @@ const settingsHelpEnUS: SettingsHelpMap = {
     notes: [
       'Restart the relevant process before the change takes effect.',
       'Do not treat this switch as an immediate on/off control for the current settings page.',
+    ],
+  },
+  'settings.system.MOBILE_LITE_MODE': {
+    title: 'Personal Mobile Lite Mode',
+    summary: 'Restricts the service to a personal A-share workflow and reduces the public API and page surface.',
+    usage: 'Set true for the mobile deployment and build the Web app with VITE_MOBILE_LITE=true.',
+    valueNotes: [
+      'true keeps login, watchlist, analysis, progress, reports, history, China review, screening, and backtest.',
+      'false keeps the original full feature set and interface.',
+    ],
+    impact: ['Affects API routes after restart and the generated frontend bundle.'],
+    notes: [
+      'This is a deployment setting and is not editable from Web settings.',
+      'Restart the backend after changing it; rebuild the frontend when changing its profile.',
     ],
   },
   'settings.system.WEBUI_AUTO_BUILD': {

@@ -11,6 +11,8 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { UiLanguageProvider, useUiLanguage } from './contexts/UiLanguageContext';
 import { useAgentChatStore } from './stores/agentChatStore';
 import './App.css';
+import './mobile-lite.css';
+import { isMobileLiteMode } from './utils/runtimeProfile';
 
 const HomePage = lazy(() => import('./pages/HomePage'));
 const BacktestPage = lazy(() => import('./pages/BacktestPage'));
@@ -23,6 +25,9 @@ const DecisionSignalsPage = lazy(() => import('./pages/DecisionSignalsPage'));
 const AlertsPage = lazy(() => import('./pages/AlertsPage'));
 const TokenUsagePage = lazy(() => import('./pages/TokenUsagePage'));
 const StockScreeningPage = lazy(() => import('./pages/StockScreeningPage'));
+const MobileWatchlistPage = lazy(() => import('./pages/mobile/MobileWatchlistPage'));
+const MobileAnalysisPage = lazy(() => import('./pages/mobile/MobileAnalysisPage'));
+const MobileReportsPage = lazy(() => import('./pages/mobile/MobileReportsPage'));
 
 const AppContent: React.FC = () => {
   const location = useLocation();
@@ -79,15 +84,17 @@ const AppContent: React.FC = () => {
           </Shell>
         )}
       >
-        <Route path="/" element={<HomePage />} />
-        <Route path="/chat" element={<ChatPage />} />
-        <Route path="/portfolio" element={<PortfolioPage />} />
-        <Route path="/decision-signals" element={<DecisionSignalsPage />} />
+        <Route path="/" element={isMobileLiteMode ? <MobileWatchlistPage /> : <HomePage />} />
+        {isMobileLiteMode ? <Route path="/analysis" element={<MobileAnalysisPage />} /> : null}
+        {isMobileLiteMode ? <Route path="/reports" element={<MobileReportsPage />} /> : null}
         <Route path="/screening" element={<StockScreeningPage />} />
         <Route path="/backtest" element={<BacktestPage />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/usage" element={<TokenUsagePage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        {!isMobileLiteMode ? <Route path="/chat" element={<ChatPage />} /> : null}
+        {!isMobileLiteMode ? <Route path="/portfolio" element={<PortfolioPage />} /> : null}
+        {!isMobileLiteMode ? <Route path="/decision-signals" element={<DecisionSignalsPage />} /> : null}
+        {!isMobileLiteMode ? <Route path="/alerts" element={<AlertsPage />} /> : null}
+        {!isMobileLiteMode ? <Route path="/usage" element={<TokenUsagePage />} /> : null}
+        {!isMobileLiteMode ? <Route path="/settings" element={<SettingsPage />} /> : null}
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

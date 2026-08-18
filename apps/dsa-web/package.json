@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:mobile-lite": "node scripts/build-mobile-lite.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "test:smoke": "playwright test",
@@ -17,7 +18,7 @@
   },
   "dependencies": {
     "@remixicon/react": "^4.9.0",
-    "axios": "^1.13.4",
+    "axios": "1.19.0",
     "camelcase-keys": "^10.0.2",
     "clsx": "^2.1.1",
     "lucide-react": "^0.555.0",
@@ -26,7 +27,7 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-markdown": "^10.1.0",
-    "react-router-dom": "^7.13.0",
+    "react-router-dom": "7.18.2",
     "recharts": "^3.3.0",
     "remark-gfm": "^4.0.1",
     "remove-markdown": "^0.6.3",

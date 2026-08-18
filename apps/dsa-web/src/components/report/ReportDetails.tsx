@@ -1,8 +1,8 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { History } from 'lucide-react';
 import type { ReportDetails as ReportDetailsType, ReportLanguage } from '../../types/analysis';
 import { Card } from '../common';
-import { DashboardPanelHeader } from '../dashboard';
 import { getReportText, normalizeReportLanguage } from '../../utils/reportLanguage';
 
 interface ReportDetailsProps {
@@ -93,11 +93,17 @@ export const ReportDetails: React.FC<ReportDetailsProps> = ({
 
   return (
     <Card variant="bordered" padding="md" className="home-panel-card text-left">
-      <DashboardPanelHeader
-        eyebrow={text.transparency}
-        title={text.traceability}
-        className="mb-3"
-      />
+      <div className="report-traceability-heading mb-3 flex min-w-0 items-center gap-3">
+        <span className="report-traceability-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
+          <History className="h-4 w-4" aria-hidden="true" />
+        </span>
+        <span className="min-w-0">
+          <span className="label-uppercase">{text.transparency}</span>
+          <span className="mt-0.5 block truncate text-base font-semibold text-foreground">
+            {text.traceability}
+          </span>
+        </span>
+      </div>
 
       {/* Record ID */}
       {recordId && (

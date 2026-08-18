@@ -71,6 +71,7 @@ _CATEGORY_DEFINITIONS: List[Dict[str, Any]] = [
 ]
 
 WEB_SETTINGS_HIDDEN_FROM_UI = {
+    "API_DOCS_ENABLED",
     "DATABASE_PATH",
     "SQLITE_WAL_ENABLED",
     "SQLITE_BUSY_TIMEOUT_MS",
@@ -777,6 +778,27 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             },
         ],
         "warning_codes": ["secret_value"],
+    },
+    "TUSHARE_RATE_LIMIT_PER_MINUTE": {
+        "title": "Tushare Rate Limit",
+        "description": "Maximum process-local Tushare calls per minute. Requests above the limit fail open immediately.",
+        "category": "data_source",
+        "data_type": "integer",
+        "ui_control": "number",
+        "is_sensitive": False,
+        "is_required": False,
+        "is_editable": True,
+        "default_value": "80",
+        "options": [],
+        "validation": {"min": 1, "max": 1000},
+        "display_order": 11,
+        "help_key": "settings.data_source.TUSHARE_RATE_LIMIT_PER_MINUTE",
+        "examples": ["TUSHARE_RATE_LIMIT_PER_MINUTE=80"],
+        "docs": [{
+            "label": "完整指南：数据源配置",
+            "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/full-guide.md#数据源配置",
+        }],
+        "warning_codes": [],
     },
     "TICKFLOW_API_KEY": {
         "title": "TickFlow API Key",
@@ -3128,6 +3150,32 @@ _FIELD_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             {
                 "label": "云服务器访问 WebUI",
                 "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/deploy-webui-cloud.md",
+            },
+        ],
+        "warning_codes": ["restart_required"],
+    },
+    "MOBILE_LITE_MODE": {
+        "title": "Mobile Lite Mode",
+        "description": "Run the personal mobile profile with A-share-only analysis and a reduced public feature surface.",
+        "category": "system",
+        "data_type": "boolean",
+        "ui_control": "switch",
+        "is_sensitive": False,
+        "is_required": False,
+        "is_editable": False,
+        "default_value": "false",
+        "options": [],
+        "validation": {},
+        "display_order": 36,
+        "help_key": "settings.system.MOBILE_LITE_MODE",
+        "examples": [
+            "MOBILE_LITE_MODE=false",
+            "MOBILE_LITE_MODE=true",
+        ],
+        "docs": [
+            {
+                "label": "移动精简版部署说明",
+                "href": "https://github.com/ZhuLinsen/daily_stock_analysis/blob/main/docs/mobile-lite.md",
             },
         ],
         "warning_codes": ["restart_required"],

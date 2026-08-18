@@ -85,7 +85,14 @@ def _pack() -> AnalysisContextPack:
             ),
             "fundamentals": AnalysisContextBlock(
                 status=ContextFieldStatus.AVAILABLE,
-                metadata={"api_key": "secret-key"},
+                metadata={
+                    "api_key": "secret-key",
+                    "coverage": {
+                        "valuation": "ok",
+                        "risk_events": "failed",
+                        "access_token": "secret-token",
+                    },
+                },
                 items={
                     "fundamental_context": AnalysisContextItem(
                         status=ContextFieldStatus.AVAILABLE,
@@ -106,7 +113,16 @@ def _pack() -> AnalysisContextPack:
                 "chip": 100,
             },
             limitations=["quote: fallback", "technical: partial"],
-            warnings=["intraday_realtime_overlay", "intraday_realtime_overlay"]
+            warnings=["intraday_realtime_overlay", "intraday_realtime_overlay"],
+            metadata={
+                "scoring_version": "2.0-cn",
+                "dimension_scores": {
+                    "market": 80,
+                    "fundamentals": 100,
+                    "information": 55,
+                    "api_key": 99,
+                },
+            },
         ),
         metadata={
             "trigger_source": "api",
@@ -153,12 +169,15 @@ def test_renderer_outputs_only_public_schema_fields() -> None:
         "source",
         "warnings",
         "missing_reasons",
+        "coverage",
     }
     assert set(overview["data_quality"]) == {
         "overall_score",
         "level",
         "block_scores",
         "limitations",
+        "scoring_version",
+        "dimension_scores",
     }
     assert overview["data_quality"] == {
         "overall_score": 76,
@@ -172,6 +191,17 @@ def test_renderer_outputs_only_public_schema_fields() -> None:
             "chip": 100,
         },
         "limitations": ["quote: fallback", "technical: partial"],
+        "scoring_version": "2.0-cn",
+        "dimension_scores": {
+            "market": 80,
+            "fundamentals": 100,
+            "information": 55,
+        },
+    }
+    fundamentals = next(block for block in overview["blocks"] if block["key"] == "fundamentals")
+    assert fundamentals["coverage"] == {
+        "valuation": "available",
+        "risk_events": "fetch_failed",
     }
 
 
@@ -191,6 +221,7 @@ def test_renderer_does_not_dump_items_values_payloads_or_sensitive_markers() -> 
     assert "hooks.example.test" not in rendered
     assert "authorization" not in rendered
     assert "api_key" not in rendered
+    assert "access_token" not in rendered
     assert "webhook_url" not in rendered
 
 
@@ -335,6 +366,13 @@ def test_extract_reprojects_persisted_overview_to_public_schema() -> None:
                     "technical: partial",
                     "technical: partial",
                 ],
+                "scoring_version": "2.0-cn",
+                "dimension_scores": {
+                    "market": 80,
+                    "fundamentals": 100,
+                    "information": 55,
+                    "api_key": 99,
+                },
                 "warnings": ["not-public"],
             },
             "warnings": ["top_warning", "top_warning"],
@@ -369,6 +407,12 @@ def test_extract_reprojects_persisted_overview_to_public_schema() -> None:
             "[REDACTED]",
             "technical: partial",
         ],
+        "scoring_version": "2.0-cn",
+        "dimension_scores": {
+            "market": 80,
+            "fundamentals": 100,
+            "information": 55,
+        },
     }
     assert extracted["blocks"][1]["missing_reasons"] == [
         "news_context_missing",

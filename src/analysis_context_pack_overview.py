@@ -21,6 +21,17 @@ from src.schemas.analysis_context_pack import ContextFieldStatus
 ANALYSIS_CONTEXT_PACK_OVERVIEW_KEY = "analysis_context_pack_overview"
 _ALL_STATUSES = tuple(status.value for status in ContextFieldStatus)
 _DATA_QUALITY_BLOCK_KEYS = {"quote", "daily_bars", "technical", "news", "fundamentals", "chip"}
+_DATA_QUALITY_DIMENSION_KEYS = {"market", "fundamentals", "information"}
+_FUNDAMENTAL_COVERAGE_KEYS = {
+    "valuation",
+    "growth",
+    "earnings",
+    "institution",
+    "capital_flow",
+    "risk_events",
+    "dragon_tiger",
+    "boards",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -61,6 +72,7 @@ def render_analysis_context_pack_overview(
                     ),
                     "warnings": _list_strings(block.get("warnings")),
                     "missing_reasons": _item_missing_reasons(block.get("items")),
+                    "coverage": _sanitize_coverage(_nested(block, "metadata", "coverage")),
                 }
             )
 
@@ -162,6 +174,7 @@ def _sanitize_persisted_overview(overview: Mapping[str, Any]) -> Optional[Dict[s
                 "source": _safe_text(block.get("source")) or None,
                 "warnings": _list_strings(block.get("warnings")),
                 "missing_reasons": _list_strings(block.get("missing_reasons"), limit=3),
+                "coverage": _sanitize_coverage(block.get("coverage")),
             }
         )
 
@@ -193,11 +206,18 @@ def _sanitize_persisted_overview(overview: Mapping[str, Any]) -> Optional[Dict[s
 def _sanitize_data_quality(value: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(value, Mapping):
         return None
+    metadata = value.get("metadata") if isinstance(value.get("metadata"), Mapping) else {}
     return {
         "overall_score": _safe_score(value.get("overall_score")),
         "level": _safe_quality_level(value.get("level")),
         "block_scores": _safe_block_scores(value.get("block_scores")),
         "limitations": _list_strings(value.get("limitations"), limit=5),
+        "scoring_version": _safe_text(
+            value.get("scoring_version") or metadata.get("scoring_version")
+        ) or None,
+        "dimension_scores": _safe_dimension_scores(
+            value.get("dimension_scores") or metadata.get("dimension_scores")
+        ),
     }
 
 
@@ -228,6 +248,41 @@ def _safe_block_scores(value: Any) -> Dict[str, int]:
         safe_score = _safe_score(score)
         if text_key in _DATA_QUALITY_BLOCK_KEYS and safe_score is not None:
             result[text_key] = safe_score
+    return result
+
+
+def _safe_dimension_scores(value: Any) -> Dict[str, int]:
+    if not isinstance(value, Mapping):
+        return {}
+    result: Dict[str, int] = {}
+    for key, score in value.items():
+        text_key = _safe_text(key)
+        safe_score = _safe_score(score)
+        if text_key in _DATA_QUALITY_DIMENSION_KEYS and safe_score is not None:
+            result[text_key] = safe_score
+    return result
+
+
+def _sanitize_coverage(value: Any) -> Dict[str, str]:
+    if not isinstance(value, Mapping):
+        return {}
+    status_map = {
+        "ok": "available",
+        "available": "available",
+        "partial": "partial",
+        "not_supported": "not_supported",
+        "failed": "fetch_failed",
+        "missing": "missing",
+        "fallback": "fallback",
+        "stale": "stale",
+        "estimated": "estimated",
+    }
+    result: Dict[str, str] = {}
+    for key, raw_status in value.items():
+        safe_key = _safe_text(key)
+        safe_status = status_map.get(_safe_text(raw_status))
+        if safe_key in _FUNDAMENTAL_COVERAGE_KEYS and safe_status:
+            result[safe_key] = safe_status
     return result
 
 

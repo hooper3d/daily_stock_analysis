@@ -416,6 +416,55 @@ def test_news_block_treats_blank_as_missing_and_records_pack_metadata() -> None:
     assert available.metadata["news_result_count"] == 5
 
 
+def test_announcements_block_tracks_official_source_and_preserves_complete_quality() -> None:
+    baseline = AnalysisContextBuilder.build(_artifacts())
+    pack = AnalysisContextBuilder.build(
+        _artifacts(
+            announcement_context={
+                "status": "ok",
+                "record_count": 2,
+                "fetched_at": "2026-08-17T06:30:00+00:00",
+                "source_chain": [
+                    {"provider": "CninfoAnnouncementFetcher", "result": "ok", "duration_ms": 120}
+                ],
+                "errors": [],
+                "announcements": [{"title": "半年度报告"}, {"title": "董事会决议"}],
+            }
+        )
+    )
+
+    block = pack.blocks["announcements"]
+    assert block.status == ContextFieldStatus.AVAILABLE
+    assert block.source == "CninfoAnnouncementFetcher"
+    assert block.metadata["record_count"] == 2
+    assert block.metadata["quality_weighted"] is True
+    assert block.items["official_announcements"].value == {"record_count": 2}
+    assert pack.data_quality.overall_score == baseline.data_quality.overall_score
+
+
+def test_announcements_block_marks_stale_cache_as_usable_but_degraded() -> None:
+    pack = AnalysisContextBuilder.build(
+        _artifacts(
+            announcement_context={
+                "status": "ok",
+                "cache_status": "stale",
+                "record_count": 1,
+                "source_chain": [
+                    {"provider": "CninfoAnnouncementFetcher", "result": "fallback", "duration_ms": 0}
+                ],
+                "errors": ["announcement_stale_cache"],
+                "announcements": [{"title": "半年度报告"}],
+            }
+        )
+    )
+
+    block = pack.blocks["announcements"]
+    assert block.status == ContextFieldStatus.STALE
+    assert block.items["official_announcements"].value == {"record_count": 1}
+    assert block.metadata["cache_status"] == "stale"
+    assert block.warnings == ["announcement_stale_cache"]
+
+
 def test_data_quality_scores_fixed_blocks_and_limits_auxiliary_missing() -> None:
     pack = AnalysisContextBuilder.build(_artifacts())
 
@@ -444,9 +493,10 @@ def test_data_quality_scores_fixed_blocks_and_limits_auxiliary_missing() -> None
     )
     assert failed_fundamentals.blocks["fundamentals"].status == ContextFieldStatus.FETCH_FAILED
     assert failed_fundamentals.data_quality.block_scores["fundamentals"] == 25
-    assert failed_fundamentals.data_quality.overall_score == 92
-    assert failed_fundamentals.data_quality.level == "good"
+    assert failed_fundamentals.data_quality.overall_score == 81
+    assert failed_fundamentals.data_quality.level == "usable"
     assert failed_fundamentals.data_quality.limitations == ["fundamentals: fetch_failed"]
+    assert "fundamental_quality_below_guardrail" in failed_fundamentals.data_quality.warnings
 
     blank_news = AnalysisContextBuilder.build(
         _artifacts(news_context="  ", news_result_count=0)
@@ -454,6 +504,59 @@ def test_data_quality_scores_fixed_blocks_and_limits_auxiliary_missing() -> None
     assert blank_news.blocks["news"].status == ContextFieldStatus.MISSING
     assert blank_news.data_quality.block_scores["news"] == 35
     assert "news: missing" not in blank_news.data_quality.limitations
+
+
+def test_cn_data_quality_scores_fundamental_coverage_freshness_and_dimensions() -> None:
+    pack = AnalysisContextBuilder.build(
+        _artifacts(
+            fundamental_context={
+                "status": "partial",
+                "coverage": {
+                    "valuation": "ok",
+                    "growth": "ok",
+                    "earnings": "ok",
+                    "institution": "ok",
+                    "capital_flow": "partial",
+                    "risk_events": "failed",
+                    "dragon_tiger": "not_supported",
+                    "boards": "ok",
+                },
+                "growth": {"data": {"report_date": "2024-06-30"}},
+                "earnings": {"data": {"financial_report": {"report_date": "2024-06-30"}}},
+                "source_chain": [
+                    {"provider": "realtime_quote", "result": "ok"},
+                    {"provider": "tushare.fina_indicator", "result": "ok"},
+                    {"provider": "akshare.boards", "result": "ok"},
+                ],
+            }
+        )
+    )
+
+    fundamentals = pack.blocks["fundamentals"]
+    assert fundamentals.source == "Tushare · AkShare"
+    assert fundamentals.metadata["freshness_status"] == "stale"
+    assert fundamentals.metadata["component_scores"]["growth"] == 50
+    assert fundamentals.metadata["component_scores"]["earnings"] == 50
+    assert fundamentals.metadata["quality_score"] == 67
+    assert "fundamental_financials_stale" in fundamentals.warnings
+    assert pack.data_quality.block_scores["fundamentals"] == 67
+    assert pack.data_quality.overall_score == 84
+    assert pack.data_quality.metadata == {
+        "scoring_version": "2.0-cn",
+        "dimension_scores": {
+            "market": 100,
+            "fundamentals": 67,
+            "information": 100,
+        },
+    }
+
+
+def test_cn_data_quality_core_market_failure_caps_score() -> None:
+    pack = AnalysisContextBuilder.build(_artifacts(realtime_quote=None))
+
+    assert pack.data_quality.overall_score == 69
+    assert pack.data_quality.level == "limited"
+    assert "core_market_input_unavailable" in pack.data_quality.warnings
 
 
 def test_portfolio_block_is_auxiliary_and_does_not_change_quality_score() -> None:

@@ -16,3 +16,17 @@ following notice applies to the files identified below.
 The included code has been modified and integrated into
 `daily_stock_analysis`. Per-file headers identify the source revision and
 modification status.
+
+## a-stock-data
+
+- Project: a-stock-data
+- Source: https://github.com/simonlin1212/a-stock-data
+- Referenced revision: `4e06e5be7a76039ba2c7e723d48ae47e0646077c`
+- Copyright: 2026 Simon Lin
+- License: Apache License 2.0
+- Included and modified file: `data_provider/cninfo_fetcher.py`
+- License copy: `src/services/screening/LICENSE` (Apache License 2.0 text)
+
+The referenced CNInfo implementation has been modified to use DSA's data
+contracts, exact-symbol filtering, caching, diagnostics, and fail-open
+behavior.

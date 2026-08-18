@@ -4,6 +4,7 @@ import { historyApi } from '../../api/history';
 import type { ReportLanguage } from '../../types/analysis';
 import { markdownToPlainText } from '../../utils/markdown';
 import { getReportText, normalizeReportLanguage } from '../../utils/reportLanguage';
+import { isMobileLiteMode } from '../../utils/runtimeProfile';
 import { Tooltip } from '../common/Tooltip';
 import { ReportMarkdownBody } from './ReportMarkdownBody';
 import { ShareImageButton } from './ShareImageButton';
@@ -98,11 +99,13 @@ export const ReportMarkdownPanel: React.FC<ReportMarkdownPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <ShareImageButton
-            recordId={recordId}
-            reportTitle={`${stockName || stockCode}-${stockCode}`}
-            reportLanguage={reportLanguage}
-          />
+          {!isMobileLiteMode ? (
+            <ShareImageButton
+              recordId={recordId}
+              reportTitle={`${stockName || stockCode}-${stockCode}`}
+              reportLanguage={reportLanguage}
+            />
+          ) : null}
           <Tooltip content={text.copyMarkdownSource}>
             <span className="inline-flex">
               <button

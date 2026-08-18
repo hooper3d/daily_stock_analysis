@@ -17,6 +17,7 @@
 import logging
 import random
 import time
+from copy import deepcopy
 from threading import BoundedSemaphore, RLock, Thread
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -658,11 +659,17 @@ class DataFetcherManager:
             self._init_default_fetchers()
         self._fundamental_adapter = AkshareFundamentalAdapter()
         self._yfinance_fundamental_adapter = YfinanceFundamentalAdapter()
+        self._cninfo_announcement_fetcher = None
         self._tickflow_fetcher = None
         self._tickflow_api_key: Optional[str] = None
         self._tickflow_lock = RLock()
         self._fundamental_cache: Dict[str, Dict[str, Any]] = {}
         self._fundamental_cache_lock = RLock()
+        self._supplemental_source_health = CircuitBreaker(
+            failure_threshold=3,
+            cooldown_seconds=300.0,
+            half_open_max_calls=1,
+        )
         self._fundamental_timeout_worker_limit = 8
         self._fundamental_timeout_slots = BoundedSemaphore(self._fundamental_timeout_worker_limit)
 
@@ -680,6 +687,12 @@ class DataFetcherManager:
             self._stock_name_cache = {}
         if not hasattr(self, "_stock_name_cache_lock") or self._stock_name_cache_lock is None:
             self._stock_name_cache_lock = RLock()
+        if not hasattr(self, "_supplemental_source_health") or self._supplemental_source_health is None:
+            self._supplemental_source_health = CircuitBreaker(
+                failure_threshold=3,
+                cooldown_seconds=300.0,
+                half_open_max_calls=1,
+            )
 
     def _get_fetchers_snapshot(self) -> List[BaseFetcher]:
         self._ensure_concurrency_guards()
@@ -1177,7 +1190,11 @@ class DataFetcherManager:
 
         tushare_token = (getattr(config, "tushare_token", None) or "").strip()
         if tushare_token:
-            optional_fetchers.append(TushareFetcher())  # 会根据 Token 配置自动调整优先级
+            optional_fetchers.append(
+                TushareFetcher(
+                    rate_limit_per_minute=getattr(config, "tushare_rate_limit_per_minute", 80),
+                )
+            )  # 会根据 Token 配置自动调整优先级
         else:
             logger.debug("[数据源初始化] 跳过未配置的 TushareFetcher")
 
@@ -2617,6 +2634,11 @@ class DataFetcherManager:
         Returns:
             (result, error, total_duration_ms)
         """
+        self._ensure_concurrency_guards()
+        source_health = self._supplemental_source_health
+        if not source_health.is_available(task_name):
+            return None, f"{task_name} circuit open", 0
+
         config = self._get_fundamental_config()
         attempts = max(1, int(config.fundamental_retry_max))
         remaining_seconds = max(0.0, float(timeout_seconds))
@@ -2629,13 +2651,29 @@ class DataFetcherManager:
             result, err, cost_ms = self._run_with_timeout(task, remaining_seconds, task_name)
             total_cost_ms += cost_ms
             remaining_seconds = max(0.0, remaining_seconds - cost_ms / 1000)
-            if err is None:
+            failed_payload = (
+                isinstance(result, dict)
+                and str(result.get("status") or "").lower() == "failed"
+            )
+            if err is None and not failed_payload:
+                source_health.record_success(task_name)
                 return result, None, total_cost_ms
+            if failed_payload:
+                payload_errors = result.get("errors")
+                if isinstance(payload_errors, list) and payload_errors:
+                    err = str(payload_errors[0])
+                else:
+                    err = f"{task_name} failed"
             last_error = err
+            source_health.record_failure(task_name, str(err or "unknown error"))
             if remaining_seconds <= 0:
                 break
 
         return None, last_error, total_cost_ms
+
+    def reset_supplemental_source_health_for_tests(self) -> None:
+        self._ensure_concurrency_guards()
+        self._supplemental_source_health.reset()
 
     def _get_fundamental_config(self):
         from src.config import get_config
@@ -2758,6 +2796,7 @@ class DataFetcherManager:
             "earnings",
             "institution",
             "capital_flow",
+            "risk_events",
             "dragon_tiger",
             "boards",
         ):
@@ -2793,6 +2832,12 @@ class DataFetcherManager:
                 [reason],
             ),
             "capital_flow": self._build_fundamental_block(
+                "not_supported",
+                {},
+                [{"provider": "fundamental_pipeline", "result": "not_supported", "duration_ms": 0}],
+                [reason],
+            ),
+            "risk_events": self._build_fundamental_block(
                 "not_supported",
                 {},
                 [{"provider": "fundamental_pipeline", "result": "not_supported", "duration_ms": 0}],
@@ -2857,7 +2902,7 @@ class DataFetcherManager:
                 if cache_item:
                     age = time.time() - float(cache_item.get("ts", 0))
                     if age <= cache_ttl:
-                        return cache_item.get("context", {})
+                        return deepcopy(cache_item.get("context", {}))
 
         result_ctx: Dict[str, Any] = {
             "market": market,
@@ -2870,6 +2915,7 @@ class DataFetcherManager:
             "earnings": {},
             "institution": {},
             "capital_flow": {},
+            "risk_events": {},
             "dragon_tiger": {},
             "boards": {},
             "belong_boards": [],
@@ -2958,7 +3004,7 @@ class DataFetcherManager:
         )
 
         # capital_flow / dragon_tiger / boards: no offshore data feed today -> not_supported.
-        for block in ("capital_flow", "dragon_tiger", "boards"):
+        for block in ("capital_flow", "risk_events", "dragon_tiger", "boards"):
             result_ctx[block] = self._build_fundamental_block(
                 "not_supported",
                 {},
@@ -3043,11 +3089,15 @@ class DataFetcherManager:
             "earnings": earnings_status,
             "institution": institution_status,
             "capital_flow": "not_supported",
+            "risk_events": "not_supported",
             "dragon_tiger": "not_supported",
             "boards": "not_supported",
         }
         result_ctx["coverage"] = block_statuses
-        for block in ("valuation", "growth", "earnings", "institution", "capital_flow", "dragon_tiger", "boards"):
+        for block in (
+            "valuation", "growth", "earnings", "institution", "capital_flow",
+            "risk_events", "dragon_tiger", "boards",
+        ):
             result_ctx["errors"].extend(result_ctx[block].get("errors", []))
             result_ctx["source_chain"].extend(result_ctx[block].get("source_chain", []))
 
@@ -3077,7 +3127,7 @@ class DataFetcherManager:
             with self._fundamental_cache_lock:
                 self._fundamental_cache[cache_key] = {
                     "ts": time.time(),
-                    "context": result_ctx,
+                    "context": deepcopy(result_ctx),
                 }
             self._prune_fundamental_cache(cache_ttl, cache_max_entries)
         return result_ctx
@@ -3091,6 +3141,7 @@ class DataFetcherManager:
             "earnings",
             "institution",
             "capital_flow",
+            "risk_events",
             "dragon_tiger",
             "boards",
         )
@@ -3111,6 +3162,140 @@ class DataFetcherManager:
             "errors": [reason],
             **blocks,
         }
+
+    def get_announcement_context(
+        self,
+        stock_code: str,
+        *,
+        limit: int = 10,
+    ) -> Dict[str, Any]:
+        """Return normalized official CNInfo announcements with fail-open semantics."""
+        stock_code = normalize_stock_code(stock_code)
+        if _market_tag(stock_code) != "cn":
+            return {
+                "status": "not_supported",
+                "announcements": [],
+                "record_count": 0,
+                "source_chain": [],
+                "errors": ["CNInfo announcements only support A-shares"],
+            }
+
+        if getattr(self, "_cninfo_announcement_fetcher", None) is None:
+            from .cninfo_fetcher import CninfoAnnouncementFetcher
+
+            self._cninfo_announcement_fetcher = CninfoAnnouncementFetcher()
+
+        fetcher = self._cninfo_announcement_fetcher
+        self._ensure_concurrency_guards()
+        health_key = "announcements_cninfo"
+        if not self._supplemental_source_health.is_available(health_key):
+            cached_method = getattr(fetcher, "get_cached_announcements", None)
+            cached = cached_method(stock_code, limit=limit, allow_stale=True) if callable(cached_method) else None
+            if isinstance(cached, list):
+                return {
+                    "status": "ok" if cached else "empty",
+                    "announcements": cached,
+                    "record_count": len(cached),
+                    "fetched_at": datetime.now(timezone.utc).isoformat(),
+                    "cache_status": "stale",
+                    "source_chain": [{
+                        "provider": fetcher.name,
+                        "result": "fallback",
+                        "duration_ms": 0,
+                    }],
+                    "errors": ["announcement_circuit_open_using_stale_cache"],
+                }
+            return {
+                "status": "failed",
+                "announcements": [],
+                "record_count": 0,
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "source_chain": [{
+                    "provider": fetcher.name,
+                    "result": "circuit_open",
+                    "duration_ms": 0,
+                }],
+                "errors": ["announcements_cninfo circuit open"],
+            }
+
+        started_at = time.time()
+        fetched_at = datetime.now(timezone.utc).isoformat()
+        record_provider_run_started(
+            data_type="announcements",
+            provider=fetcher.name,
+            operation="get_announcements",
+        )
+        try:
+            announcements = fetcher.get_announcements(stock_code, limit=limit)
+            duration_ms = int((time.time() - started_at) * 1000)
+            status = "ok" if announcements else "empty"
+            cache_state_method = getattr(fetcher, "get_cache_state", None)
+            cache_status = cache_state_method(stock_code) if callable(cache_state_method) else None
+            if cache_status not in {"live", "fresh", "stale"}:
+                cache_status = None
+            is_stale = cache_status == "stale"
+            if is_stale:
+                self._supplemental_source_health.record_failure(
+                    health_key,
+                    "announcement_stale_cache",
+                )
+            else:
+                self._supplemental_source_health.record_success(health_key)
+            record_provider_run(
+                data_type="announcements",
+                provider=fetcher.name,
+                operation="get_announcements",
+                success=not is_stale,
+                latency_ms=duration_ms,
+                record_count=len(announcements),
+                error_type="stale_cache" if is_stale else None,
+                error_message="announcement_stale_cache" if is_stale else None,
+            )
+            return {
+                "status": status,
+                "announcements": announcements,
+                "record_count": len(announcements),
+                "fetched_at": fetched_at,
+                "cache_status": cache_status,
+                "source_chain": [
+                    {
+                        "provider": fetcher.name,
+                        "result": status,
+                        "duration_ms": duration_ms,
+                    }
+                ],
+                "errors": ["announcement_stale_cache"] if is_stale else [],
+            }
+        except Exception as exc:
+            error_type, error_reason = summarize_exception(exc)
+            duration_ms = int((time.time() - started_at) * 1000)
+            record_provider_run(
+                data_type="announcements",
+                provider=fetcher.name,
+                operation="get_announcements",
+                success=False,
+                latency_ms=duration_ms,
+                error_type=error_type,
+                error_message=error_reason,
+                record_count=0,
+            )
+            logger.warning("[巨潮公告] %s 获取失败: %s", stock_code, error_reason)
+            self._supplemental_source_health.record_failure(health_key, error_reason)
+            return {
+                "status": "failed",
+                "announcements": [],
+                "record_count": 0,
+                "fetched_at": fetched_at,
+                "source_chain": [
+                    {
+                        "provider": fetcher.name,
+                        "result": "failed",
+                        "duration_ms": duration_ms,
+                        "error": error_reason,
+                    }
+                ],
+                "errors": [error_reason],
+            }
 
     def get_fundamental_context(
         self,
@@ -3156,7 +3341,7 @@ class DataFetcherManager:
                 if cache_item:
                     age = time.time() - float(cache_item.get("ts", 0))
                     if age <= cache_ttl:
-                        return cache_item.get("context", {})
+                        return deepcopy(cache_item.get("context", {}))
 
         remaining_seconds = stage_timeout
         result_ctx: Dict[str, Any] = {
@@ -3166,6 +3351,7 @@ class DataFetcherManager:
             "earnings": {},
             "institution": {},
             "capital_flow": {},
+            "risk_events": {},
             "dragon_tiger": {},
             "boards": {},
             "coverage": {},
@@ -3214,29 +3400,68 @@ class DataFetcherManager:
             [valuation_err] if valuation_err else [],
         )
 
-        # growth / earnings / institution (one AkShare call)
-        if remaining_seconds <= 0:
-            bundle_status = "failed"
-            bundle_payload: Dict[str, Any] = {}
-            bundle_errors = ["fundamental stage timeout"]
-            bundle_ms = 0
-        else:
-            bundle_timeout = min(fetch_timeout, remaining_seconds)
-            bundle_payload, bundle_err_msg, bundle_ms = self._run_with_retry(
-                lambda: self._fundamental_adapter.get_fundamental_bundle(stock_code),
-                bundle_timeout,
-                "fundamental_bundle",
+        # growth / earnings / institution: prefer the configured Tushare token,
+        # then use the existing AkShare adapter only for still-empty blocks.
+        bundle_payload: Dict[str, Any] = {}
+        bundle_errors: List[str] = []
+        bundle_ms = 0
+        tushare_fetcher = self._get_fetcher_by_name("TushareFetcher")
+        tushare_bundle_method = getattr(tushare_fetcher, "get_fundamental_bundle", None)
+        if remaining_seconds > 0 and callable(tushare_bundle_method):
+            tushare_payload, tushare_err, tushare_ms = self._run_with_retry(
+                lambda: tushare_bundle_method(stock_code),
+                min(fetch_timeout, remaining_seconds),
+                "fundamental_bundle_tushare",
             )
-            _consume_budget(bundle_ms)
-            if not isinstance(bundle_payload, dict):
-                bundle_status = "failed"
-                bundle_payload = {}
-                bundle_errors = ["fundamental_bundle failed"]
-                if bundle_err_msg:
-                    bundle_errors.append(bundle_err_msg)
-            else:
-                bundle_status = str(bundle_payload.get("status", "not_supported"))
-                bundle_errors = [bundle_err_msg] if bundle_err_msg else []
+            bundle_ms += tushare_ms
+            _consume_budget(tushare_ms)
+            if isinstance(tushare_payload, dict):
+                bundle_payload = dict(tushare_payload)
+            if tushare_err:
+                bundle_errors.append(tushare_err)
+
+        missing_bundle_blocks = [
+            block
+            for block in ("growth", "earnings", "institution")
+            if not self._has_meaningful_payload(bundle_payload.get(block))
+        ]
+        if missing_bundle_blocks and remaining_seconds > 0:
+            fallback_payload, fallback_err, fallback_ms = self._run_with_retry(
+                lambda: self._fundamental_adapter.get_fundamental_bundle(stock_code),
+                min(fetch_timeout, remaining_seconds),
+                "fundamental_bundle_akshare",
+            )
+            bundle_ms += fallback_ms
+            _consume_budget(fallback_ms)
+            if isinstance(fallback_payload, dict):
+                for block in missing_bundle_blocks:
+                    fallback_block = fallback_payload.get(block)
+                    if self._has_meaningful_payload(fallback_block):
+                        bundle_payload[block] = fallback_block
+                bundle_payload["source_chain"] = list(bundle_payload.get("source_chain", [])) + list(
+                    fallback_payload.get("source_chain", [])
+                )
+                bundle_payload["errors"] = list(bundle_payload.get("errors", [])) + list(
+                    fallback_payload.get("errors", [])
+                )
+            elif not bundle_payload:
+                bundle_errors.append("fundamental_bundle failed")
+            if fallback_err:
+                bundle_errors.append(fallback_err)
+
+        populated_bundle_blocks = sum(
+            self._has_meaningful_payload(bundle_payload.get(block))
+            for block in ("growth", "earnings", "institution")
+        )
+        if populated_bundle_blocks == 3:
+            bundle_status = "ok"
+        elif populated_bundle_blocks:
+            bundle_status = "partial"
+        elif remaining_seconds <= 0:
+            bundle_status = "failed"
+            bundle_errors.append("fundamental stage timeout")
+        else:
+            bundle_status = str(bundle_payload.get("status", "not_supported"))
 
         bundle_chain = self._normalize_source_chain(
             bundle_payload.get("source_chain", []),
@@ -3337,6 +3562,12 @@ class DataFetcherManager:
                 [{"provider": "fundamental_pipeline", "result": "not_supported", "duration_ms": 0}],
                 ["etf not fully supported"],
             )
+            result_ctx["risk_events"] = self._build_fundamental_block(
+                "not_supported",
+                {},
+                [{"provider": "fundamental_pipeline", "result": "not_supported", "duration_ms": 0}],
+                ["etf not fully supported"],
+            )
             result_ctx["dragon_tiger"] = self._build_fundamental_block(
                 "not_supported",
                 {},
@@ -3359,6 +3590,14 @@ class DataFetcherManager:
             )
             _consume_budget(int((time.time() - capital_flow_start) * 1000))
 
+            risk_events_budget = min(fetch_timeout, remaining_seconds)
+            risk_events_start = time.time()
+            result_ctx["risk_events"] = self.get_risk_event_context(
+                stock_code,
+                budget_seconds=risk_events_budget,
+            )
+            _consume_budget(int((time.time() - risk_events_start) * 1000))
+
             dragon_tiger_budget = min(fetch_timeout, remaining_seconds)
             dragon_tiger_start = time.time()
             result_ctx["dragon_tiger"] = self.get_dragon_tiger_context(
@@ -3378,6 +3617,7 @@ class DataFetcherManager:
             "earnings": result_ctx["earnings"].get("status", "not_supported"),
             "institution": result_ctx["institution"].get("status", "not_supported"),
             "capital_flow": result_ctx["capital_flow"].get("status", "not_supported"),
+            "risk_events": result_ctx["risk_events"].get("status", "not_supported"),
             "dragon_tiger": result_ctx["dragon_tiger"].get("status", "not_supported"),
             "boards": result_ctx["boards"].get("status", "not_supported"),
         }
@@ -3388,6 +3628,7 @@ class DataFetcherManager:
             "earnings",
             "institution",
             "capital_flow",
+            "risk_events",
             "dragon_tiger",
             "boards",
         ):
@@ -3411,7 +3652,7 @@ class DataFetcherManager:
             with self._fundamental_cache_lock:
                 self._fundamental_cache[cache_key] = {
                     "ts": time.time(),
-                    "context": result_ctx,
+                    "context": deepcopy(result_ctx),
                 }
             self._prune_fundamental_cache(cache_ttl, cache_max_entries)
         return result_ctx
@@ -3438,12 +3679,57 @@ class DataFetcherManager:
                 [{"provider": "fundamental_pipeline", "result": "failed", "duration_ms": 0}],
                 ["fundamental stage timeout"],
             )
-        payload, err, cost_ms = self._run_with_retry(
-            lambda: self._fundamental_adapter.get_capital_flow(stock_code),
-            timeout,
-            "capital_flow",
-        )
-        if not isinstance(payload, dict):
+        payload: Dict[str, Any] = {}
+        err: Optional[str] = None
+        cost_ms = 0
+        tushare_fetcher = self._get_fetcher_by_name("TushareFetcher")
+        tushare_method = getattr(tushare_fetcher, "get_capital_flow", None)
+        if callable(tushare_method):
+            tushare_payload, tushare_err, tushare_ms = self._run_with_retry(
+                lambda: tushare_method(stock_code),
+                timeout,
+                "capital_flow_tushare",
+            )
+            cost_ms += tushare_ms
+            if isinstance(tushare_payload, dict):
+                payload = dict(tushare_payload)
+            err = tushare_err
+
+        tushare_stock_flow = payload.get("stock_flow") if isinstance(payload.get("stock_flow"), dict) else {}
+        has_tushare_main_flow = tushare_stock_flow.get("main_net_inflow") is not None
+        remaining_timeout = max(0.0, timeout - cost_ms / 1000.0)
+        if not has_tushare_main_flow and remaining_timeout > 0:
+            fallback_payload, fallback_err, fallback_ms = self._run_with_retry(
+                lambda: self._fundamental_adapter.get_capital_flow(stock_code),
+                remaining_timeout,
+                "capital_flow_akshare",
+            )
+            cost_ms += fallback_ms
+            if isinstance(fallback_payload, dict):
+                fallback_stock_flow = (
+                    fallback_payload.get("stock_flow")
+                    if isinstance(fallback_payload.get("stock_flow"), dict)
+                    else {}
+                )
+                merged_stock_flow = dict(tushare_stock_flow)
+                for key, value in fallback_stock_flow.items():
+                    if merged_stock_flow.get(key) is None:
+                        merged_stock_flow[key] = value
+                payload["stock_flow"] = merged_stock_flow
+                payload["sector_rankings"] = fallback_payload.get(
+                    "sector_rankings", payload.get("sector_rankings", {})
+                )
+                payload["source_chain"] = list(payload.get("source_chain", [])) + list(
+                    fallback_payload.get("source_chain", [])
+                )
+                payload["errors"] = list(payload.get("errors", [])) + list(
+                    fallback_payload.get("errors", [])
+                )
+                payload["status"] = fallback_payload.get("status", payload.get("status", "partial"))
+            if fallback_err:
+                err = fallback_err
+
+        if not isinstance(payload, dict) or not payload:
             return self._build_fundamental_block(
                 "failed",
                 {},
@@ -3475,6 +3761,68 @@ class DataFetcherManager:
                 payload.get("source_chain", []),
                 "capital_flow",
                 capital_flow_status,
+                cost_ms,
+            ),
+            list(payload.get("errors", [])) + ([err] if err else []),
+        )
+
+    def get_risk_event_context(self, stock_code: str, budget_seconds: Optional[float] = None) -> Dict[str, Any]:
+        """A-share unlock-risk block with verified-empty and permission-aware states."""
+        from src.config import get_config
+
+        config = get_config()
+        stock_code = normalize_stock_code(stock_code)
+        timeout = float(budget_seconds if budget_seconds is not None else config.fundamental_fetch_timeout_seconds)
+        if _market_tag(stock_code) != "cn" or _is_etf_code(stock_code):
+            return self._build_fundamental_block(
+                "not_supported",
+                {},
+                [{"provider": "fundamental_pipeline", "result": "not_supported", "duration_ms": 0}],
+                ["not supported"],
+            )
+        if timeout <= 0:
+            return self._build_fundamental_block(
+                "failed",
+                {},
+                [{"provider": "fundamental_pipeline", "result": "failed", "duration_ms": 0}],
+                ["fundamental stage timeout"],
+            )
+
+        tushare_fetcher = self._get_fetcher_by_name("TushareFetcher")
+        method = getattr(tushare_fetcher, "get_risk_events", None)
+        if not callable(method):
+            return self._build_fundamental_block(
+                "not_supported",
+                {},
+                [{"provider": "tushare.share_float", "result": "not_supported", "duration_ms": 0}],
+                ["Tushare token unavailable"],
+            )
+
+        payload, err, cost_ms = self._run_with_retry(
+            lambda: method(stock_code),
+            timeout,
+            "risk_events_tushare",
+        )
+        if not isinstance(payload, dict):
+            return self._build_fundamental_block(
+                "failed",
+                {},
+                [{"provider": "tushare.share_float", "result": "failed", "duration_ms": cost_ms}],
+                [err or "risk_events failed"],
+            )
+
+        status = str(payload.get("status", "not_supported"))
+        return self._build_fundamental_block(
+            status,
+            {
+                "events": payload.get("events", []),
+                "upcoming_count": payload.get("upcoming_count", 0),
+                "checked_until": payload.get("checked_until"),
+            },
+            self._normalize_source_chain(
+                payload.get("source_chain", []),
+                "tushare.share_float",
+                status,
                 cost_ms,
             ),
             list(payload.get("errors", [])) + ([err] if err else []),

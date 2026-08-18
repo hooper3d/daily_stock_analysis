@@ -8,6 +8,7 @@ import { ReportDiagnostics } from './ReportDiagnostics';
 import { AnalysisContextSummary } from './AnalysisContextSummary';
 import { MarketReviewReportView } from './MarketReviewReportView';
 import { getReportText, normalizeReportLanguage } from '../../utils/reportLanguage';
+import { isMobileLiteMode } from '../../utils/runtimeProfile';
 
 interface ReportSummaryProps {
   data: AnalysisResult | AnalysisReport;
@@ -64,6 +65,7 @@ export const ReportSummary: React.FC<ReportSummaryProps> = ({
         meta={meta}
         summary={summary}
         details={details}
+        dataQuality={details?.analysisContextPackOverview?.dataQuality}
         isHistory={isHistory}
         watchlist={watchlist}
       />
@@ -74,22 +76,46 @@ export const ReportSummary: React.FC<ReportSummaryProps> = ({
       {/* 资讯区 */}
       <ReportNews recordId={recordId} limit={8} language={reportLanguage} />
 
-      {/* 输入数据块低敏摘要 */}
-      <AnalysisContextSummary
-        overview={details?.analysisContextPackOverview}
-        language={reportLanguage}
-      />
+      {isMobileLiteMode ? (
+        <details className="mobile-report-technical border-y border-border py-1">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between py-2 text-sm font-medium text-secondary-text">
+            <span>数据与运行详情</span>
+            <span className="text-xs text-muted-text">点击展开</span>
+          </summary>
+          <div className="space-y-3 pb-3 pt-2">
+            <AnalysisContextSummary
+              overview={details?.analysisContextPackOverview}
+              language={reportLanguage}
+            />
+            <ReportDiagnostics
+              recordId={recordId}
+              summary={diagnosticSummary}
+              language={reportLanguage}
+              onOpenRunFlow={onOpenRunFlow}
+            />
+            <ReportDetails details={details} recordId={recordId} language={reportLanguage} />
+          </div>
+        </details>
+      ) : (
+        <>
+          {/* 输入数据块低敏摘要 */}
+          <AnalysisContextSummary
+            overview={details?.analysisContextPackOverview}
+            language={reportLanguage}
+          />
 
-      {/* 运行诊断摘要 */}
-      <ReportDiagnostics
-        recordId={recordId}
-        summary={diagnosticSummary}
-        language={reportLanguage}
-        onOpenRunFlow={onOpenRunFlow}
-      />
+          {/* 运行诊断摘要 */}
+          <ReportDiagnostics
+            recordId={recordId}
+            summary={diagnosticSummary}
+            language={reportLanguage}
+            onOpenRunFlow={onOpenRunFlow}
+          />
 
-      {/* 透明度与追溯区 */}
-      <ReportDetails details={details} recordId={recordId} language={reportLanguage} />
+          {/* 透明度与追溯区 */}
+          <ReportDetails details={details} recordId={recordId} language={reportLanguage} />
+        </>
+      )}
 
       {/* 分析模型标记（Issue #528）— 报告末尾 */}
       {shouldShowModel && (

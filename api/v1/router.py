@@ -10,6 +10,8 @@ API v1 路由聚合
 """
 
 from fastapi import APIRouter
+from src.config import get_config
+from src.services.mobile_lite import mobile_lite_enabled
 
 from api.v1.endpoints import (
     agent,
@@ -39,12 +41,6 @@ router.include_router(
 )
 
 router.include_router(
-    agent.router,
-    prefix="/agent",
-    tags=["Agent"]
-)
-
-router.include_router(
     analysis.router,
     prefix="/analysis",
     tags=["Analysis"]
@@ -69,46 +65,23 @@ router.include_router(
 )
 
 router.include_router(
-    system_config.router,
-    prefix="/system",
-    tags=["SystemConfig"]
-)
-
-router.include_router(
-    usage.router,
-    prefix="/usage",
-    tags=["Usage"]
-)
-
-router.include_router(
-    portfolio.router,
-    prefix="/portfolio",
-    tags=["Portfolio"]
-)
-
-router.include_router(
-    alerts.router,
-    prefix="/alerts",
-    tags=["Alerts"]
-)
-
-router.include_router(
-    decision_signals.router,
-    prefix="/decision-signals",
-    tags=["DecisionSignals"]
-)
-
-router.include_router(
     screening.router,
     prefix="/screening",
     tags=["Screening"]
 )
 
-router.include_router(
-    intelligence.router,
-    prefix="/intelligence",
-    tags=["Intelligence"]
-)
+if not mobile_lite_enabled(get_config()):
+    router.include_router(agent.router, prefix="/agent", tags=["Agent"])
+    router.include_router(system_config.router, prefix="/system", tags=["SystemConfig"])
+    router.include_router(usage.router, prefix="/usage", tags=["Usage"])
+    router.include_router(portfolio.router, prefix="/portfolio", tags=["Portfolio"])
+    router.include_router(alerts.router, prefix="/alerts", tags=["Alerts"])
+    router.include_router(
+        decision_signals.router,
+        prefix="/decision-signals",
+        tags=["DecisionSignals"],
+    )
+    router.include_router(intelligence.router, prefix="/intelligence", tags=["Intelligence"])
 
 router.include_router(
     health.router,

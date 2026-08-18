@@ -39,6 +39,7 @@ import type {
 import type { RunFlowSnapshotSource } from '../types/runFlow';
 import { getTodayInShanghai } from '../utils/format';
 import { normalizeStockCode } from '../utils/stockCode';
+import { isMobileLiteMode } from '../utils/runtimeProfile';
 
 type MarketReviewNotice = {
   variant: 'success' | 'warning' | 'danger';
@@ -413,6 +414,10 @@ const HomePage: React.FC = () => {
   }, [t]);
 
   useEffect(() => {
+    if (isMobileLiteMode) {
+      setSetupStatus(null);
+      return;
+    }
     let active = true;
     systemConfigApi.getSetupStatus()
       .then((status) => {
@@ -432,6 +437,10 @@ const HomePage: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (isMobileLiteMode) {
+      setAnalysisSkills([]);
+      return;
+    }
     let active = true;
     agentApi.getSkills()
       .then((response) => {
@@ -490,7 +499,7 @@ const HomePage: React.FC = () => {
     [analysisSkills, selectedStrategyId],
   );
   const selectedAnalysisSkills = useMemo(
-    () => (selectedStrategyId ? [selectedStrategyId] : undefined),
+    () => (!isMobileLiteMode && selectedStrategyId ? [selectedStrategyId] : undefined),
     [selectedStrategyId],
   );
   const strategyOptions = useMemo(
@@ -836,7 +845,7 @@ const HomePage: React.FC = () => {
         stockName,
         originalQuery: query,
         selectionSource: selectionSource ?? 'manual',
-        skills: analysisSkills ?? selectedAnalysisSkills,
+        skills: isMobileLiteMode ? undefined : analysisSkills ?? selectedAnalysisSkills,
       });
     },
     [query, selectedAnalysisSkills, submitAnalysis],
@@ -878,7 +887,7 @@ const HomePage: React.FC = () => {
       originalQuery: selectedReport.meta.stockCode,
       selectionSource: 'manual',
       forceRefresh: true,
-      skills: selectedAnalysisSkills,
+      skills: isMobileLiteMode ? undefined : selectedAnalysisSkills,
     });
   }, [selectedAnalysisSkills, selectedReport, submitAnalysis]);
 
@@ -1034,8 +1043,8 @@ const HomePage: React.FC = () => {
     scrollMarketReviewFeedbackIntoView();
     try {
       const result = await analysisApi.triggerMarketReview({
-        sendNotification: notify,
-        regions: marketReviewRegionOverride,
+        sendNotification: isMobileLiteMode ? false : notify,
+        regions: isMobileLiteMode ? ['cn'] : marketReviewRegionOverride,
       });
       setMarketReviewNotice({
         variant: 'success',
@@ -1378,6 +1387,7 @@ const HomePage: React.FC = () => {
           onAnalyzeWatchlist={handleAnalyzeWatchlist}
           isBatchAnalyzing={isBatchAnalyzingWatchlist}
           batchStatus={batchAnalyzeStatus}
+          showBatchActions={!isMobileLiteMode}
           todayItems={todayAnalysisItems}
           isLoadingTodayItems={isLoadingTodayAnalysisItems}
           todayLoadError={todayAnalysisLoadFailed}
@@ -1448,12 +1458,12 @@ const HomePage: React.FC = () => {
                   onSubmit={(stockCode, stockName, selectionSource) => {
                     handleSubmitAnalysis(stockCode, stockName, selectionSource);
                   }}
-                  placeholder={t('home.placeholder')}
+                  placeholder={isMobileLiteMode ? '输入 A 股代码或名称，如 600519、贵州茅台' : t('home.placeholder')}
                   disabled={isAnalyzing}
                   className={inputError ? 'border-danger/50' : undefined}
                 />
               </div>
-              {analysisSkills.length > 0 ? (
+              {!isMobileLiteMode && analysisSkills.length > 0 ? (
                 <div ref={strategyMenuRef} className="relative flex-shrink-0">
                   <button
                     ref={strategyButtonRef}
@@ -1507,21 +1517,25 @@ const HomePage: React.FC = () => {
               ) : null}
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <MarketReviewRegionSelector
-                value={marketReviewRegionOverride}
-                disabled={isSubmittingMarketReview}
-                onChange={setMarketReviewRegionOverride}
-              />
-              <label className="flex h-10 flex-shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-subtle bg-surface/60 px-3 text-xs text-secondary-text select-none transition-colors hover:border-subtle-hover hover:text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-50">
-                <input
-                  type="checkbox"
-                  checked={notify}
-                  disabled={isSubmittingMarketReview}
-                  onChange={(e) => setNotify(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-border accent-primary"
-                />
-                {t('home.notify')}
-              </label>
+              {!isMobileLiteMode ? (
+                <>
+                  <MarketReviewRegionSelector
+                    value={marketReviewRegionOverride}
+                    disabled={isSubmittingMarketReview}
+                    onChange={setMarketReviewRegionOverride}
+                  />
+                  <label className="flex h-10 flex-shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-subtle bg-surface/60 px-3 text-xs text-secondary-text select-none transition-colors hover:border-subtle-hover hover:text-foreground has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                    <input
+                      type="checkbox"
+                      checked={notify}
+                      disabled={isSubmittingMarketReview}
+                      onChange={(e) => setNotify(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-border accent-primary"
+                    />
+                    {t('home.notify')}
+                  </label>
+                </>
+              ) : null}
               <Button
                 type="button"
                 variant="secondary"
@@ -1634,6 +1648,14 @@ const HomePage: React.FC = () => {
             data-testid="home-dashboard-scroll"
             className="flex-1 min-w-0 min-h-0 overflow-x-auto overflow-y-auto px-3 pb-4 md:px-6 touch-pan-y"
           >
+            {isMobileLiteMode ? (
+              <TaskPanel
+                tasks={activeTasks}
+                onOpenRunFlow={openTaskRunFlow}
+                className="mb-3 rounded-none border-x-0 shadow-none md:hidden"
+              />
+            ) : null}
+
             {marketReviewNotice ? (
               <div className="mb-3">
                 <InlineAlert
@@ -1677,12 +1699,13 @@ const HomePage: React.FC = () => {
               </div>
             ) : !marketReviewReport && selectedReport ? (
               <div className={isHistoryTrendOpen ? 'max-w-6xl space-y-4 pb-8' : 'max-w-4xl space-y-4 pb-8'}>
-                <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className={isMobileLiteMode ? 'grid grid-cols-3 gap-2' : 'flex flex-wrap items-center justify-end gap-2'}>
                   {!isMarketReviewHistoryReport ? (
                     <>
                       <Button
                         variant="home-action-ai"
                         size="sm"
+                        className={isMobileLiteMode ? 'h-10 min-w-0 px-2 text-xs' : undefined}
                         disabled={isAnalyzing || selectedReport.meta.id === undefined}
                         onClick={handleReanalyze}
                       >
@@ -1691,22 +1714,25 @@ const HomePage: React.FC = () => {
                         </svg>
                         {t('home.reanalyze')}
                       </Button>
-                      <Button
-                        variant="home-action-ai"
-                        size="sm"
-                        disabled={selectedReport.meta.id === undefined}
-                        onClick={handleAskFollowUp}
-                      >
-                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                        </svg>
-                        {t('home.askAi')}
-                      </Button>
+                      {!isMobileLiteMode ? (
+                        <Button
+                          variant="home-action-ai"
+                          size="sm"
+                          disabled={selectedReport.meta.id === undefined}
+                          onClick={handleAskFollowUp}
+                        >
+                          <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                          </svg>
+                          {t('home.askAi')}
+                        </Button>
+                      ) : null}
                     </>
                   ) : (
                     <Button
                       variant="home-action-ai"
                       size="sm"
+                      className={isMobileLiteMode ? 'h-10 min-w-0 px-2 text-xs' : undefined}
                       disabled={isSubmittingMarketReview}
                       isLoading={isSubmittingMarketReview}
                       loadingText={t('home.submitMarketReview')}
@@ -1720,7 +1746,10 @@ const HomePage: React.FC = () => {
                     variant="home-action-ai"
                     size="sm"
                     disabled={selectedReport.meta.id === undefined || isHistoryTrendUnavailable}
-                    className={isHistoryTrendOpen ? 'border-primary/70 bg-primary/15 text-primary shadow-glow-cyan' : undefined}
+                    className={[
+                      isMobileLiteMode ? 'h-10 min-w-0 px-2 text-xs' : '',
+                      isHistoryTrendOpen ? 'border-primary/70 bg-primary/15 text-primary shadow-glow-cyan' : '',
+                    ].filter(Boolean).join(' ') || undefined}
                     onClick={() => {
                       if (isHistoryTrendOpen) {
                         closeHistoryTrend();
@@ -1735,13 +1764,14 @@ const HomePage: React.FC = () => {
                   <Button
                     variant="home-action-ai"
                     size="sm"
+                    className={isMobileLiteMode ? 'h-10 min-w-0 px-2 text-xs' : undefined}
                     disabled={selectedReport.meta.id === undefined}
                     onClick={openMarkdownDrawer}
                   >
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
-                    {t('home.fullReport')}
+                    {isMobileLiteMode ? '完整报告' : t('home.fullReport')}
                   </Button>
                 </div>
                 {isHistoryTrendOpen ? (
@@ -1779,7 +1809,7 @@ const HomePage: React.FC = () => {
               <div className="flex h-full items-center justify-center">
                 <EmptyState
                   title={t('home.startAnalysisTitle')}
-                  description={t('home.startAnalysisDescription')}
+                  description={isMobileLiteMode ? '输入 A 股代码开始分析，或打开历史记录查看报告。' : t('home.startAnalysisDescription')}
                   className="max-w-xl border-dashed"
                   icon={(
                     <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

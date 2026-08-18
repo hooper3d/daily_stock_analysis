@@ -33,12 +33,15 @@ describe('ReportDetails', () => {
       contextSnapshot: { window: '30d' },
     };
 
-    render(
+    const { container } = render(
       <ReportDetails
         recordId={7}
         details={details}
       />,
     );
+
+    expect(screen.getByText('数据追溯').closest('.report-traceability-heading')).not.toBeNull();
+    expect(container.querySelector('.report-traceability-icon svg')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '原始分析结果' }));
     fireEvent.click(screen.getByRole('button', { name: '分析快照' }));

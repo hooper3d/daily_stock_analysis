@@ -19,7 +19,7 @@ export interface AnalysisRequest {
   analysisPhase?: AnalysisPhase;
   stockName?: string;
   originalQuery?: string;
-  selectionSource?: 'manual' | 'autocomplete' | 'import' | 'image';
+  selectionSource?: 'manual' | 'autocomplete' | 'import' | 'image' | 'screening_hotspot' | 'screening_result';
   notify?: boolean;
   skills?: string[];
   reportLanguage?: ReportLanguage;
@@ -315,6 +315,7 @@ export interface AnalysisContextPackOverviewBlock {
   source?: string | null;
   warnings: string[];
   missingReasons: string[];
+  coverage?: Record<string, AnalysisContextPackBlockStatus>;
 }
 
 export interface AnalysisContextPackOverviewCounts {
@@ -340,6 +341,8 @@ export interface AnalysisContextPackOverviewDataQuality {
   level?: AnalysisContextPackDataQualityLevel | null;
   blockScores: Record<string, number>;
   limitations: string[];
+  scoringVersion?: string | null;
+  dimensionScores?: Record<string, number>;
 }
 
 export interface AnalysisContextPackOverview {

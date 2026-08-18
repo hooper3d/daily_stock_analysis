@@ -29,6 +29,24 @@ _QUALITY_BLOCK_WEIGHTS: Dict[str, int] = {
     "fundamentals": 10,
     "chip": 5,
 }
+_CN_QUALITY_BLOCK_WEIGHTS: Dict[str, int] = {
+    "quote": 20,
+    "daily_bars": 20,
+    "technical": 20,
+    "news": 10,
+    "fundamentals": 25,
+    "chip": 5,
+}
+_FUNDAMENTAL_COMPONENT_WEIGHTS: Dict[str, int] = {
+    "valuation": 15,
+    "growth": 20,
+    "earnings": 20,
+    "institution": 10,
+    "capital_flow": 15,
+    "risk_events": 10,
+    "dragon_tiger": 5,
+    "boards": 5,
+}
 _STATUS_SCORES: Dict[ContextFieldStatus, int] = {
     ContextFieldStatus.AVAILABLE: 100,
     ContextFieldStatus.PARTIAL: 75,
@@ -72,6 +90,7 @@ class PipelineAnalysisArtifacts:
     news_result_count: Optional[int]
     metadata: Dict[str, Any]
     portfolio_context: Optional[Dict[str, Any]] = None
+    announcement_context: Optional[Dict[str, Any]] = None
 
 
 class AnalysisContextBuilder:
@@ -94,10 +113,16 @@ class AnalysisContextBuilder:
         blocks["chip"] = _build_chip_block(artifacts)
         blocks["fundamentals"] = _build_fundamentals_block(artifacts)
         blocks["news"] = _build_news_block(artifacts)
+        if artifacts.announcement_context is not None:
+            blocks["announcements"] = _build_announcements_block(artifacts)
         portfolio_block = _build_portfolio_block(artifacts)
         if portfolio_block is not None:
             blocks["portfolio"] = portfolio_block
-        data_quality = _build_data_quality(blocks, warnings=data_quality_warnings)
+        data_quality = _build_data_quality(
+            blocks,
+            warnings=data_quality_warnings,
+            market=artifacts.market,
+        )
 
         return AnalysisContextPack(
             subject=AnalysisSubject(
@@ -376,11 +401,18 @@ def _build_fundamentals_block(artifacts: PipelineAnalysisArtifacts) -> AnalysisC
     )
     coverage = context.get("coverage") if isinstance(context.get("coverage"), dict) else {}
     source_chain = context.get("source_chain") if isinstance(context.get("source_chain"), list) else []
-    source = _source_from_chain(source_chain)
+    source = _fundamental_source_from_chain(source_chain)
+    quality_metadata = _fundamental_quality_metadata(context, coverage)
+    block_warnings: List[str] = []
+    if quality_metadata.get("freshness_status") == "stale":
+        block_warnings.append("fundamental_financials_stale")
+    elif quality_metadata.get("freshness_status") == "future":
+        block_warnings.append("fundamental_report_date_future")
     metadata = {
         "status": raw_status or None,
         "coverage": coverage,
         "source_chain": source_chain,
+        **quality_metadata,
     }
     metadata = {key: value for key, value in metadata.items() if value not in (None, {}, [])}
 
@@ -415,6 +447,7 @@ def _build_fundamentals_block(artifacts: PipelineAnalysisArtifacts) -> AnalysisC
             ),
         },
         source=source,
+        warnings=block_warnings,
         metadata=metadata,
     )
 
@@ -446,6 +479,72 @@ def _build_news_block(artifacts: PipelineAnalysisArtifacts) -> AnalysisContextBl
             )
         },
         metadata=metadata,
+    )
+
+
+def _build_announcements_block(artifacts: PipelineAnalysisArtifacts) -> AnalysisContextBlock:
+    context = artifacts.announcement_context if isinstance(artifacts.announcement_context, dict) else None
+    if context is None:
+        return AnalysisContextBlock(
+            status=ContextFieldStatus.MISSING,
+            items={
+                "official_announcements": AnalysisContextItem(
+                    status=ContextFieldStatus.MISSING,
+                    missing_reason="announcement_context_missing",
+                )
+            },
+            metadata={"auxiliary": True, "quality_weighted": True},
+        )
+
+    raw_status = str(context.get("status") or "failed")
+    source_chain = context.get("source_chain") if isinstance(context.get("source_chain"), list) else []
+    source = None
+    for entry in source_chain:
+        if isinstance(entry, Mapping) and entry.get("provider"):
+            source = str(entry["provider"])
+            break
+    record_count = context.get("record_count")
+    if not isinstance(record_count, int) or isinstance(record_count, bool):
+        announcements = context.get("announcements")
+        record_count = len(announcements) if isinstance(announcements, list) else 0
+
+    cache_status = str(context.get("cache_status") or "")
+    if raw_status in {"ok", "empty"} and cache_status == "stale":
+        status = ContextFieldStatus.STALE
+        missing_reason = None
+    elif raw_status in {"ok", "empty"}:
+        status = ContextFieldStatus.AVAILABLE
+        missing_reason = None
+    elif raw_status == "not_supported":
+        status = ContextFieldStatus.NOT_SUPPORTED
+        missing_reason = "announcements_not_supported"
+    else:
+        status = ContextFieldStatus.FETCH_FAILED
+        missing_reason = "announcement_fetch_failed"
+
+    warnings = [str(value) for value in context.get("errors", []) if str(value).strip()][:3]
+    return AnalysisContextBlock(
+        status=status,
+        items={
+            "official_announcements": AnalysisContextItem(
+                status=status,
+                value={"record_count": record_count}
+                if status in {ContextFieldStatus.AVAILABLE, ContextFieldStatus.STALE}
+                else None,
+                source=source,
+                timestamp=context.get("fetched_at"),
+                missing_reason=missing_reason,
+                warnings=warnings,
+            )
+        },
+        source=source,
+        warnings=warnings,
+        metadata={
+            "record_count": record_count,
+            "cache_status": cache_status or None,
+            "auxiliary": True,
+            "quality_weighted": True,
+        },
     )
 
 
@@ -501,27 +600,170 @@ def _build_portfolio_block(artifacts: PipelineAnalysisArtifacts) -> Optional[Ana
     )
 
 
+def _fundamental_quality_metadata(
+    context: Dict[str, Any],
+    coverage: Dict[str, Any],
+) -> Dict[str, Any]:
+    required_keys = set(_FUNDAMENTAL_COMPONENT_WEIGHTS)
+    if not required_keys.issubset(coverage):
+        return {}
+
+    component_scores: Dict[str, int] = {}
+    for key in _FUNDAMENTAL_COMPONENT_WEIGHTS:
+        status = _fundamental_status(str(coverage.get(key) or ""))
+        component_scores[key] = _STATUS_SCORES.get(
+            status,
+            _STATUS_SCORES[ContextFieldStatus.MISSING],
+        )
+
+    report_date = _fundamental_financial_report_date(context)
+    freshness_status = None
+    report_age_days = None
+    if report_date is not None:
+        report_age_days = (datetime.now().date() - report_date.date()).days
+        if report_age_days < -1:
+            freshness_status = "future"
+            for key in ("growth", "earnings"):
+                component_scores[key] = min(component_scores[key], 25)
+        elif report_age_days > 270:
+            freshness_status = "stale"
+            for key in ("growth", "earnings"):
+                component_scores[key] = min(component_scores[key], 50)
+        else:
+            freshness_status = "fresh"
+
+    weighted_sum = sum(
+        component_scores[key] * weight
+        for key, weight in _FUNDAMENTAL_COMPONENT_WEIGHTS.items()
+    )
+    metadata: Dict[str, Any] = {
+        "component_scores": component_scores,
+        "quality_score": int(round(weighted_sum / sum(_FUNDAMENTAL_COMPONENT_WEIGHTS.values()))),
+    }
+    if report_date is not None:
+        metadata.update({
+            "financial_report_date": report_date.date().isoformat(),
+            "financial_report_age_days": report_age_days,
+            "freshness_status": freshness_status,
+        })
+    return metadata
+
+
+def _fundamental_financial_report_date(context: Dict[str, Any]) -> Optional[datetime]:
+    values: List[Any] = []
+    growth = context.get("growth") if isinstance(context.get("growth"), dict) else {}
+    growth_data = growth.get("data") if isinstance(growth.get("data"), dict) else {}
+    values.append(growth_data.get("report_date"))
+
+    earnings = context.get("earnings") if isinstance(context.get("earnings"), dict) else {}
+    earnings_data = earnings.get("data") if isinstance(earnings.get("data"), dict) else {}
+    financial_report = (
+        earnings_data.get("financial_report")
+        if isinstance(earnings_data.get("financial_report"), dict)
+        else {}
+    )
+    values.append(financial_report.get("report_date"))
+
+    parsed_dates: List[datetime] = []
+    for value in values:
+        text = str(value or "").strip()
+        if not text:
+            continue
+        try:
+            parsed_dates.append(datetime.fromisoformat(text))
+        except ValueError:
+            continue
+    return max(parsed_dates) if parsed_dates else None
+
+
 def _build_data_quality(
     blocks: Dict[str, AnalysisContextBlock],
     *,
     warnings: List[str],
+    market: str,
 ) -> DataQuality:
+    normalized_market = str(market or "").strip().lower()
+    weights = _CN_QUALITY_BLOCK_WEIGHTS if normalized_market == "cn" else _QUALITY_BLOCK_WEIGHTS
     block_scores: Dict[str, int] = {}
     weighted_sum = 0
-    for key, weight in _QUALITY_BLOCK_WEIGHTS.items():
-        status = _quality_block_status(blocks, key)
-        score = _STATUS_SCORES.get(status, _STATUS_SCORES[ContextFieldStatus.MISSING])
+    for key, weight in weights.items():
+        score = _quality_block_score(blocks, key, include_announcements=normalized_market == "cn")
         block_scores[key] = score
         weighted_sum += score * weight
 
-    overall_score = int(round(weighted_sum / 100))
+    overall_score = int(round(weighted_sum / sum(weights.values())))
+    effective_warnings = list(warnings)
+    if normalized_market == "cn":
+        core_statuses = {
+            _quality_block_status(blocks, key)
+            for key in ("quote", "daily_bars", "technical")
+        }
+        if core_statuses.intersection({ContextFieldStatus.MISSING, ContextFieldStatus.FETCH_FAILED}):
+            overall_score = min(overall_score, 69)
+            effective_warnings.append("core_market_input_unavailable")
+        elif block_scores.get("fundamentals", 100) < 70:
+            overall_score = min(overall_score, 84)
+            effective_warnings.append("fundamental_quality_below_guardrail")
+
+    dimension_scores = _quality_dimension_scores(blocks, block_scores)
     return DataQuality(
         overall_score=overall_score,
         level=_quality_level(overall_score),
         block_scores=block_scores,
         limitations=_quality_limitations(blocks),
-        warnings=warnings,
+        warnings=list(dict.fromkeys(effective_warnings)),
+        metadata={
+            "scoring_version": "2.0-cn" if normalized_market == "cn" else "1.0",
+            "dimension_scores": dimension_scores,
+        },
     )
+
+
+def _quality_block_score(
+    blocks: Dict[str, AnalysisContextBlock],
+    key: str,
+    *,
+    include_announcements: bool,
+) -> int:
+    status = _quality_block_status(blocks, key)
+    score = _STATUS_SCORES.get(status, _STATUS_SCORES[ContextFieldStatus.MISSING])
+    if key != "fundamentals":
+        return score
+
+    block = blocks.get("fundamentals")
+    if block is not None:
+        metadata_score = block.metadata.get("quality_score")
+        if isinstance(metadata_score, int) and not isinstance(metadata_score, bool):
+            score = max(0, min(100, metadata_score))
+
+    announcements = blocks.get("announcements")
+    if include_announcements and announcements is not None:
+        announcement_score = _STATUS_SCORES.get(
+            _quality_block_status(blocks, "announcements"),
+            _STATUS_SCORES[ContextFieldStatus.MISSING],
+        )
+        score = int(round(score * 0.9 + announcement_score * 0.1))
+    return score
+
+
+def _quality_dimension_scores(
+    blocks: Dict[str, AnalysisContextBlock],
+    block_scores: Dict[str, int],
+) -> Dict[str, int]:
+    market_scores = [block_scores.get(key, 35) for key in ("quote", "daily_bars", "technical")]
+    information_score = block_scores.get("news", 35)
+    announcements = blocks.get("announcements")
+    if announcements is not None:
+        announcement_score = _STATUS_SCORES.get(
+            _quality_block_status(blocks, "announcements"),
+            _STATUS_SCORES[ContextFieldStatus.MISSING],
+        )
+        information_score = int(round(information_score * 0.7 + announcement_score * 0.3))
+    return {
+        "market": int(round(sum(market_scores) / len(market_scores))),
+        "fundamentals": block_scores.get("fundamentals", 35),
+        "information": information_score,
+    }
 
 
 def _quality_block_status(
@@ -557,7 +799,7 @@ def _quality_limitations(blocks: Dict[str, AnalysisContextBlock]) -> List[str]:
         if status in _CORE_LIMITATION_STATUSES:
             limitations.append(f"{key}: {status.value}")
 
-    for key in ("news", "fundamentals", "chip"):
+    for key in ("news", "fundamentals", "chip", "announcements"):
         status = _quality_block_status(blocks, key)
         if status in _AUX_LIMITATION_STATUSES:
             limitations.append(f"{key}: {status.value}")
@@ -781,3 +1023,32 @@ def _source_from_chain(source_chain: Any) -> Optional[str]:
     if isinstance(first, dict):
         return _source_text(first.get("provider") or first.get("source"))
     return _source_text(first)
+
+
+def _fundamental_source_from_chain(source_chain: Any) -> Optional[str]:
+    if not isinstance(source_chain, list):
+        return None
+    providers: List[str] = []
+    for entry in source_chain:
+        raw_provider = (
+            entry.get("provider") or entry.get("source")
+            if isinstance(entry, Mapping)
+            else entry
+        )
+        provider = str(raw_provider or "").strip()
+        normalized = provider.lower()
+        if not provider or normalized in {"realtime_quote", "fundamental_pipeline"}:
+            continue
+        if "tushare" in normalized:
+            label = "Tushare"
+        elif "akshare" in normalized or normalized.startswith(("dragon_tiger:", "capital_")):
+            label = "AkShare"
+        else:
+            label = provider
+        if label not in providers:
+            providers.append(label)
+        if len(providers) >= 3:
+            break
+    if providers:
+        return " · ".join(providers)
+    return _source_from_chain(source_chain)

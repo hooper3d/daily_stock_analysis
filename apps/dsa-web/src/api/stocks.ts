@@ -1,4 +1,5 @@
 import apiClient from './index';
+import { toCamelCase } from './utils';
 
 export type ExtractItem = {
   code?: string | null;
@@ -12,6 +13,15 @@ export type ExtractFromImageResponse = {
   rawText?: string;
 };
 
+export interface StockQuote {
+  stockCode: string;
+  stockName?: string;
+  currentPrice: number;
+  change?: number;
+  changePercent?: number;
+  updateTime?: string;
+}
+
 export const stocksApi = {
   async extractFromImage(file: File): Promise<ExtractFromImageResponse> {
     const formData = new FormData();
@@ -23,7 +33,7 @@ export const stocksApi = {
       formData,
       {
         headers,
-        timeout: 60000, // Vision API can be slow; 60s
+        timeout: 60000,
       },
     );
 
@@ -50,5 +60,13 @@ export const stocksApi = {
       return { codes: data.codes ?? [], items: data.items };
     }
     throw new Error('请提供文件或粘贴文本');
+  },
+
+  getQuote: async (stockCode: string, signal?: AbortSignal): Promise<StockQuote> => {
+    const response = await apiClient.get<Record<string, unknown>>(
+      `/api/v1/stocks/${encodeURIComponent(stockCode)}/quote`,
+      { signal },
+    );
+    return toCamelCase<StockQuote>(response.data);
   },
 };

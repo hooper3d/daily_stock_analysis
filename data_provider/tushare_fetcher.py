@@ -18,7 +18,9 @@ import json as _json
 import logging
 import re
 import time
+from copy import deepcopy
 from datetime import datetime, timedelta
+from threading import RLock
 from typing import Optional, Tuple, List, Dict, Any
 
 import pandas as pd
@@ -32,7 +34,7 @@ from tenacity import (
 )
 
 from .base import BaseFetcher, DataFetchError, RateLimitError, STANDARD_COLUMNS,is_bse_code, is_st_stock, is_kc_cy_stock, normalize_stock_code, _is_hk_market
-from .realtime_types import UnifiedRealtimeQuote, ChipDistribution
+from .realtime_types import CircuitBreaker, UnifiedRealtimeQuote, ChipDistribution
 from src.config import get_config
 import os
 from zoneinfo import ZoneInfo
@@ -76,9 +78,9 @@ def _resolve_tushare_http_url() -> Optional[str]:
     """读取 ``TUSHARE_HTTP_URL`` 环境变量并做基本校验。
 
     - 留空 / 仅空白 / 未设置 → 返回 ``None``，调用方继续走官方默认地址。
-    - 设置则去掉首尾空白后返回，并校验必须是 ``http://`` 或 ``https://`` 前缀，
-      避免有人误填成纯主机名（如 ``api.tushare.pro``）导致 ``requests`` 把它
-      当成相对路径请求失败。
+    - 设置则去掉首尾空白后返回，并要求使用 ``https://``。
+    - 仅在显式设置 ``TUSHARE_ALLOW_INSECURE_HTTP=true`` 时允许 ``http://``，
+      供可信内网的兼容网关临时使用。
     """
     raw = os.getenv("TUSHARE_HTTP_URL")
     if not raw:
@@ -91,13 +93,21 @@ def _resolve_tushare_http_url() -> Optional[str]:
             "TUSHARE_HTTP_URL 必须以 http:// 或 https:// 开头，"
             f"当前值为 {url!r}"
         )
+    allow_insecure = os.getenv("TUSHARE_ALLOW_INSECURE_HTTP", "").strip().lower() == "true"
+    if url.startswith("http://") and not allow_insecure:
+        raise ValueError(
+            "TUSHARE_HTTP_URL 必须使用 https://；仅可信内网可显式设置 "
+            "TUSHARE_ALLOW_INSECURE_HTTP=true 允许明文 HTTP"
+        )
+    if url.startswith("http://"):
+        logger.warning("Tushare is using an insecure HTTP endpoint: %s", url)
     return url
 
 
 class _TushareHttpClient:
     """Lightweight Tushare Pro client that does not require the tushare SDK."""
 
-    def __init__(self, token: str, timeout: int = 30, api_url: str = "http://api.tushare.pro") -> None:
+    def __init__(self, token: str, timeout: int = 30, api_url: str = "https://api.tushare.pro") -> None:
         self._token = token
         self._timeout = timeout
         self._api_url = api_url
@@ -151,6 +161,17 @@ class TushareFetcher(BaseFetcher):
     
     name = "TushareFetcher"
     priority = int(os.getenv("TUSHARE_PRIORITY", "2"))  # 默认优先级，会在 __init__ 中根据配置动态调整
+    _supplemental_source_health = CircuitBreaker(
+        failure_threshold=3,
+        cooldown_seconds=300.0,
+        half_open_max_calls=1,
+    )
+    _supplemental_cache_ttls = {
+        "fundamental_bundle": 21600.0,
+        "capital_flow": 300.0,
+        "risk_events": 21600.0,
+    }
+    _supplemental_cache_max_entries = 512
 
     def __init__(self, rate_limit_per_minute: int = 80):
         """
@@ -162,9 +183,12 @@ class TushareFetcher(BaseFetcher):
         self.rate_limit_per_minute = rate_limit_per_minute
         self._call_count = 0  # 当前分钟内的调用次数
         self._minute_start: Optional[float] = None  # 当前计数周期开始时间
+        self._rate_limit_lock = RLock()
         self._api: Optional[object] = None  # Tushare API 实例
         self.date_list: Optional[List[str]] = None  # 交易日列表缓存（倒序，最新日期在前）
         self._date_list_end: Optional[str] = None  # 缓存对应的截止日期，用于跨日刷新
+        self._supplemental_cache: Dict[str, Dict[str, Any]] = {}
+        self._supplemental_cache_lock = RLock()
 
         # 尝试初始化 API
         self._init_api()
@@ -250,40 +274,74 @@ class TushareFetcher(BaseFetcher):
         流控策略：
         1. 检查是否进入新的一分钟
         2. 如果是，重置计数器
-        3. 如果当前分钟调用次数超过限制，强制休眠
+        3. 如果当前分钟调用次数超过限制，快速失败并交给上层降级
         """
-        current_time = time.time()
-        
-        # 检查是否需要重置计数器（新的一分钟）
-        if self._minute_start is None:
-            self._minute_start = current_time
-            self._call_count = 0
-        elif current_time - self._minute_start >= 60:
-            # 已经过了一分钟，重置计数器
-            self._minute_start = current_time
-            self._call_count = 0
-            logger.debug("速率限制计数器已重置")
-        
-        # 检查是否超过配额
-        if self._call_count >= self.rate_limit_per_minute:
-            # 计算需要等待的时间（到下一分钟）
-            elapsed = current_time - self._minute_start
-            sleep_time = max(0, 60 - elapsed) + 1  # +1 秒缓冲
-            
-            logger.warning(
-                f"Tushare 达到速率限制 ({self._call_count}/{self.rate_limit_per_minute} 次/分钟)，"
-                f"等待 {sleep_time:.1f} 秒..."
+        current_time = time.monotonic()
+        with self._rate_limit_lock:
+            if self._minute_start is None or current_time - self._minute_start >= 60:
+                self._minute_start = current_time
+                self._call_count = 0
+                logger.debug("Tushare 速率限制计数器已重置")
+
+            if self._call_count >= self.rate_limit_per_minute:
+                logger.warning(
+                    "Tushare 达到速率限制 (%s/%s 次/分钟)，本次请求快速降级",
+                    self._call_count,
+                    self.rate_limit_per_minute,
+                )
+                raise RateLimitError("Tushare rate limit reached; retry after the current minute")
+
+            self._call_count += 1
+            logger.debug(
+                "Tushare 当前分钟调用次数: %s/%s",
+                self._call_count,
+                self.rate_limit_per_minute,
             )
-            
-            time.sleep(sleep_time)
-            
-            # 重置计数器
-            self._minute_start = time.time()
-            self._call_count = 0
-        
-        # 增加调用计数
-        self._call_count += 1
-        logger.debug(f"Tushare 当前分钟调用次数: {self._call_count}/{self.rate_limit_per_minute}")
+
+    @classmethod
+    def reset_supplemental_source_health_for_tests(cls) -> None:
+        cls._supplemental_source_health.reset()
+
+    def _supplemental_cache_key(self, capability: str, stock_code: str) -> str:
+        return f"{capability}:{normalize_stock_code(stock_code)}"
+
+    def _get_supplemental_cache(self, capability: str, stock_code: str) -> Optional[Dict[str, Any]]:
+        key = self._supplemental_cache_key(capability, stock_code)
+        ttl = self._supplemental_cache_ttls[capability]
+        now = time.monotonic()
+        with self._supplemental_cache_lock:
+            item = self._supplemental_cache.get(key)
+            if item is None:
+                return None
+            age = now - float(item.get("ts", 0.0))
+            if age > ttl:
+                self._supplemental_cache.pop(key, None)
+                return None
+            payload = deepcopy(item["value"])
+        payload["cache_status"] = "fresh"
+        payload["cache_age_seconds"] = round(age, 3)
+        return payload
+
+    def _set_supplemental_cache(
+        self,
+        capability: str,
+        stock_code: str,
+        payload: Dict[str, Any],
+    ) -> None:
+        if str(payload.get("status") or "") == "failed":
+            return
+        key = self._supplemental_cache_key(capability, stock_code)
+        with self._supplemental_cache_lock:
+            self._supplemental_cache[key] = {
+                "ts": time.monotonic(),
+                "value": deepcopy(payload),
+            }
+            if len(self._supplemental_cache) > self._supplemental_cache_max_entries:
+                oldest_key = min(
+                    self._supplemental_cache,
+                    key=lambda cache_key: float(self._supplemental_cache[cache_key].get("ts", 0.0)),
+                )
+                self._supplemental_cache.pop(oldest_key, None)
 
     def _call_api_with_rate_limit(self, method_name: str, **kwargs) -> pd.DataFrame:
         """统一通过速率限制包装 Tushare API 调用。"""
@@ -1144,6 +1202,343 @@ class TushareFetcher(BaseFetcher):
         
         # 获取为空或者接口调用失败，返回 None
         return None
+
+    @staticmethod
+    def _safe_number(value: Any) -> Optional[float]:
+        """Convert a Tushare scalar to a JSON-safe float."""
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    @classmethod
+    def _first_number(cls, row: Optional[pd.Series], *fields: str) -> Optional[float]:
+        if row is None:
+            return None
+        for field in fields:
+            value = cls._safe_number(row.get(field))
+            if value is not None:
+                return value
+        return None
+
+    @staticmethod
+    def _latest_report_row(df: Optional[pd.DataFrame]) -> Optional[pd.Series]:
+        if df is None or df.empty:
+            return None
+        work_df = df.copy()
+        sort_columns = [
+            column
+            for column in ("end_date", "trade_date", "ann_date", "update_flag")
+            if column in work_df.columns
+        ]
+        if sort_columns:
+            work_df = work_df.sort_values(sort_columns, ascending=False, kind="stable")
+        return work_df.iloc[0]
+
+    @staticmethod
+    def _tushare_error_result(exc: Exception) -> str:
+        message = str(exc).lower()
+        if "权限" in message or "permission" in message or "access denied" in message:
+            return "permission_denied"
+        return "failed"
+
+    def _query_optional_api(
+        self,
+        method_name: str,
+        source_chain: List[Dict[str, Any]],
+        errors: List[str],
+        **kwargs: Any,
+    ) -> pd.DataFrame:
+        started = time.time()
+        provider = f"tushare.{method_name}"
+        if not self._supplemental_source_health.is_available(provider):
+            source_chain.append({
+                "provider": provider,
+                "result": "circuit_open",
+                "duration_ms": 0,
+            })
+            errors.append(f"circuit_open:{method_name}")
+            return pd.DataFrame()
+        try:
+            df = self._call_api_with_rate_limit(method_name, **kwargs)
+        except Exception as exc:
+            result = self._tushare_error_result(exc)
+            if result == "permission_denied":
+                self._supplemental_source_health.record_success(provider)
+            else:
+                self._supplemental_source_health.record_failure(provider, str(exc))
+            source_chain.append({
+                "provider": provider,
+                "result": result,
+                "duration_ms": int((time.time() - started) * 1000),
+            })
+            errors.append(f"{result}:{method_name}:{str(exc)[:160]}")
+            return pd.DataFrame()
+
+        self._supplemental_source_health.record_success(provider)
+        source_chain.append({
+            "provider": provider,
+            "result": "ok" if isinstance(df, pd.DataFrame) and not df.empty else "empty",
+            "duration_ms": int((time.time() - started) * 1000),
+        })
+        return df if isinstance(df, pd.DataFrame) else pd.DataFrame()
+
+    def get_fundamental_bundle(self, stock_code: str) -> Dict[str, Any]:
+        """Return normalized A-share financials from the configured Tushare token."""
+        result: Dict[str, Any] = {
+            "status": "not_supported",
+            "growth": {},
+            "earnings": {},
+            "institution": {},
+            "source_chain": [],
+            "errors": [],
+        }
+        if self._api is None or _is_us_code(stock_code) or _is_hk_market(stock_code) or _is_etf_code(stock_code):
+            return result
+        cached = self._get_supplemental_cache("fundamental_bundle", stock_code)
+        if cached is not None:
+            return cached
+
+        ts_code = self._convert_stock_code(stock_code)
+        end_date = self._get_china_now().strftime("%Y%m%d")
+        start_date = (self._get_china_now() - timedelta(days=1100)).strftime("%Y%m%d")
+        source_chain = result["source_chain"]
+        errors = result["errors"]
+
+        indicator_df = self._query_optional_api(
+            "fina_indicator", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+        income_df = self._query_optional_api(
+            "income", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+        cashflow_df = self._query_optional_api(
+            "cashflow", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+        holder_df = self._query_optional_api(
+            "stk_holdernumber", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+
+        indicator = self._latest_report_row(indicator_df)
+        income = self._latest_report_row(income_df)
+        cashflow = self._latest_report_row(cashflow_df)
+        report_date = None
+        for row in (income, indicator, cashflow):
+            if row is not None and row.get("end_date"):
+                raw_date = str(row.get("end_date"))
+                report_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else raw_date
+                break
+
+        growth = {
+            "revenue_yoy": self._first_number(indicator, "tr_yoy", "or_yoy", "q_sales_yoy"),
+            "net_profit_yoy": self._first_number(indicator, "netprofit_yoy", "q_netprofit_yoy"),
+            "roe": self._first_number(indicator, "roe", "roe_waa", "q_roe"),
+            "gross_margin": self._first_number(indicator, "grossprofit_margin", "gross_margin"),
+            "report_date": report_date,
+        }
+        result["growth"] = {key: value for key, value in growth.items() if value is not None}
+
+        financial_report = {
+            "report_date": report_date,
+            "revenue": self._first_number(income, "revenue", "total_revenue"),
+            "net_profit_parent": self._first_number(income, "n_income_attr_p", "n_income"),
+            "operating_cash_flow": self._first_number(cashflow, "n_cashflow_act"),
+            "roe": self._first_number(indicator, "roe", "roe_waa", "q_roe"),
+        }
+        if any(value is not None for value in financial_report.values()):
+            result["earnings"] = {"financial_report": financial_report}
+
+        if not holder_df.empty and "end_date" in holder_df.columns:
+            holders = holder_df.copy()
+            holders["holder_num"] = pd.to_numeric(holders.get("holder_num"), errors="coerce")
+            holders = holders.dropna(subset=["holder_num"])
+            holders = holders.sort_values(["end_date", "ann_date"], ascending=False, kind="stable")
+            holders = holders.drop_duplicates(subset=["end_date"], keep="first")
+            latest_holder = holders.iloc[0]
+            current_count = self._safe_number(latest_holder.get("holder_num"))
+            previous_count = self._safe_number(holders.iloc[1].get("holder_num")) if len(holders) > 1 else None
+            change_pct = None
+            if current_count is not None and previous_count not in (None, 0):
+                change_pct = round((current_count / previous_count - 1.0) * 100.0, 4)
+            holder_date = str(latest_holder.get("end_date") or "")
+            result["institution"] = {
+                "shareholder_count": current_count,
+                "previous_shareholder_count": previous_count,
+                "shareholder_count_change_pct": change_pct,
+                "report_date": (
+                    f"{holder_date[:4]}-{holder_date[4:6]}-{holder_date[6:8]}"
+                    if len(holder_date) == 8 else holder_date or None
+                ),
+            }
+
+        content_count = sum(
+            bool(result.get(block)) for block in ("growth", "earnings", "institution")
+        )
+        if content_count == 3:
+            result["status"] = "ok"
+        elif content_count:
+            result["status"] = "partial"
+        elif errors and all(str(error).startswith("permission_denied:") for error in errors):
+            result["status"] = "not_supported"
+        elif errors:
+            result["status"] = "failed"
+        self._set_supplemental_cache("fundamental_bundle", stock_code, result)
+        return result
+
+    def get_capital_flow(self, stock_code: str) -> Dict[str, Any]:
+        """Return recent individual money flow and margin financing data."""
+        result: Dict[str, Any] = {
+            "status": "not_supported",
+            "stock_flow": {},
+            "sector_rankings": {"top": [], "bottom": []},
+            "source_chain": [],
+            "errors": [],
+        }
+        if self._api is None or _is_us_code(stock_code) or _is_hk_market(stock_code) or _is_etf_code(stock_code):
+            return result
+        cached = self._get_supplemental_cache("capital_flow", stock_code)
+        if cached is not None:
+            return cached
+
+        ts_code = self._convert_stock_code(stock_code)
+        end_date = self._get_china_now().strftime("%Y%m%d")
+        start_date = (self._get_china_now() - timedelta(days=35)).strftime("%Y%m%d")
+        source_chain = result["source_chain"]
+        errors = result["errors"]
+        moneyflow_df = self._query_optional_api(
+            "moneyflow", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+        margin_df = self._query_optional_api(
+            "margin_detail", source_chain, errors,
+            ts_code=ts_code, start_date=start_date, end_date=end_date,
+        )
+
+        stock_flow: Dict[str, Any] = {}
+        if not moneyflow_df.empty and "trade_date" in moneyflow_df.columns:
+            moneyflow_df = moneyflow_df.sort_values("trade_date", ascending=False, kind="stable")
+            net_values = pd.to_numeric(moneyflow_df.get("net_mf_amount"), errors="coerce")
+            latest_flow = moneyflow_df.iloc[0]
+            stock_flow.update({
+                "main_net_inflow": self._safe_number(latest_flow.get("net_mf_amount")),
+                "inflow_5d": round(float(net_values.head(5).sum(min_count=1)), 4),
+                "inflow_10d": round(float(net_values.head(10).sum(min_count=1)), 4),
+                "trade_date": str(latest_flow.get("trade_date") or ""),
+                "flow_unit": "万元",
+            })
+
+        if not margin_df.empty:
+            latest_margin = self._latest_report_row(margin_df)
+            if latest_margin is not None:
+                stock_flow["margin"] = {
+                    "trade_date": str(latest_margin.get("trade_date") or ""),
+                    "financing_balance": self._first_number(latest_margin, "rzye"),
+                    "securities_lending_balance": self._first_number(latest_margin, "rqye"),
+                    "financing_buy": self._first_number(latest_margin, "rzmre"),
+                    "securities_lending_sell_volume": self._first_number(latest_margin, "rqmcl"),
+                    "amount_unit": "元",
+                }
+
+        result["stock_flow"] = stock_flow
+        if stock_flow.get("main_net_inflow") is not None:
+            result["status"] = "ok"
+        elif stock_flow:
+            result["status"] = "partial"
+        elif errors and all(str(error).startswith("permission_denied:") for error in errors):
+            result["status"] = "not_supported"
+        elif errors:
+            result["status"] = "failed"
+        self._set_supplemental_cache("capital_flow", stock_code, result)
+        return result
+
+    def get_risk_events(self, stock_code: str) -> Dict[str, Any]:
+        """Return upcoming share-unlock events, preserving verified-empty semantics."""
+        result: Dict[str, Any] = {
+            "status": "not_supported",
+            "events": [],
+            "upcoming_count": 0,
+            "source_chain": [],
+            "errors": [],
+        }
+        if self._api is None or _is_us_code(stock_code) or _is_hk_market(stock_code) or _is_etf_code(stock_code):
+            return result
+        cached = self._get_supplemental_cache("risk_events", stock_code)
+        if cached is not None:
+            return cached
+
+        now = self._get_china_now()
+        ts_code = self._convert_stock_code(stock_code)
+        end_date = (now + timedelta(days=730)).strftime("%Y%m%d")
+        unlock_df = self._query_optional_api(
+            "share_float", result["source_chain"], result["errors"],
+            ts_code=ts_code,
+            start_date=(now - timedelta(days=365)).strftime("%Y%m%d"),
+            end_date=end_date,
+        )
+        if result["errors"]:
+            if all(str(error).startswith("permission_denied:") for error in result["errors"]):
+                result["status"] = "not_supported"
+            else:
+                result["status"] = "failed"
+            self._set_supplemental_cache("risk_events", stock_code, result)
+            return result
+
+        today = now.strftime("%Y%m%d")
+        events: List[Dict[str, Any]] = []
+        upcoming_count = 0
+        if not unlock_df.empty:
+            work_df = unlock_df.copy()
+            if "float_date" in work_df.columns:
+                work_df = work_df[work_df["float_date"].astype(str) >= today]
+                work_df = work_df.sort_values("float_date", ascending=True, kind="stable")
+            upcoming_count = len(work_df)
+            grouped_rows = work_df.groupby("float_date", sort=True, dropna=False)
+            for raw_date_value, rows in list(grouped_rows)[:5]:
+                raw_date = str(raw_date_value or "")
+                holder_names = [
+                    str(value).strip()
+                    for value in rows.get("holder_name", pd.Series(dtype=str)).tolist()
+                    if str(value).strip() not in ("", "nan", "None")
+                ]
+                share_types = [
+                    str(value).strip()
+                    for value in rows.get("share_type", pd.Series(dtype=str)).tolist()
+                    if str(value).strip() not in ("", "nan", "None")
+                ]
+                float_share = self._safe_number(
+                    pd.to_numeric(rows.get("float_share"), errors="coerce").sum(min_count=1)
+                )
+                float_ratio = self._safe_number(
+                    pd.to_numeric(rows.get("float_ratio"), errors="coerce").sum(min_count=1)
+                )
+                events.append({
+                    "event_type": "share_unlock",
+                    "date": f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}" if len(raw_date) == 8 else raw_date,
+                    "float_share": round(float_share, 4) if float_share is not None else None,
+                    "float_ratio": round(float_ratio, 4) if float_ratio is not None else None,
+                    "holder_count": len(holder_names),
+                    "holder_names": holder_names[:3],
+                    "share_types": list(dict.fromkeys(share_types))[:3],
+                })
+
+        result.update({
+            "status": "ok",
+            "events": events,
+            "upcoming_count": upcoming_count,
+            "checked_until": f"{end_date[:4]}-{end_date[4:6]}-{end_date[6:8]}",
+        })
+        self._set_supplemental_cache("risk_events", stock_code, result)
+        return result
     
     
 

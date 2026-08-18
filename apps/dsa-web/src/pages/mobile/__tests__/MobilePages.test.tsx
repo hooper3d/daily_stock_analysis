@@ -1,0 +1,352 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { analysisApi } from '../../../api/analysis';
+import { historyApi } from '../../../api/history';
+import { systemConfigApi } from '../../../api/systemConfig';
+import { stocksApi } from '../../../api/stocks';
+import { UiLanguageProvider } from '../../../contexts/UiLanguageContext';
+import { MobileLiteShell } from '../../../components/layout/MobileLiteShell';
+import MobileAnalysisPage from '../MobileAnalysisPage';
+import MobileReportsPage from '../MobileReportsPage';
+import MobileWatchlistPage from '../MobileWatchlistPage';
+
+vi.mock('../../../api/analysis', () => ({
+  analysisApi: {
+    analyzeAsync: vi.fn(),
+    triggerMarketReview: vi.fn(),
+    getTasks: vi.fn(),
+    getStatus: vi.fn(),
+  },
+}));
+
+vi.mock('../../../api/history', () => ({
+  historyApi: {
+    getList: vi.fn(),
+    getDetail: vi.fn(),
+    getStockBarList: vi.fn(),
+  },
+}));
+
+vi.mock('../../../api/systemConfig', () => ({
+  systemConfigApi: {
+    getWatchlist: vi.fn(),
+    getWatchlistItems: vi.fn(),
+    addToWatchlist: vi.fn(),
+    removeFromWatchlist: vi.fn(),
+  },
+}));
+
+vi.mock('../../../api/stocks', () => ({
+  stocksApi: {
+    getQuote: vi.fn(),
+  },
+}));
+
+vi.mock('../../../contexts/AuthContext', () => ({
+  useAuth: () => ({ authEnabled: false, logout: vi.fn() }),
+}));
+
+const renderPage = (page: React.ReactNode, initialEntry = '/') => render(
+  <UiLanguageProvider>
+    <MemoryRouter initialEntries={[initialEntry]}>{page}</MemoryRouter>
+  </UiLanguageProvider>,
+);
+
+const LocationProbe = () => {
+  const location = useLocation();
+  return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
+};
+
+describe('mobile lite pages', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    vi.mocked(historyApi.getStockBarList).mockResolvedValue({ total: 0, items: [] });
+    vi.mocked(historyApi.getList).mockResolvedValue({ total: 0, page: 1, limit: 50, items: [] });
+    vi.mocked(systemConfigApi.getWatchlist).mockResolvedValue([]);
+    vi.mocked(systemConfigApi.getWatchlistItems).mockResolvedValue([]);
+    vi.mocked(systemConfigApi.addToWatchlist).mockResolvedValue(['600519']);
+    vi.mocked(systemConfigApi.removeFromWatchlist).mockResolvedValue([]);
+    vi.mocked(stocksApi.getQuote).mockResolvedValue({
+      stockCode: '002648',
+      stockName: '卫星化学',
+      currentPrice: 25.77,
+      change: 0.51,
+      changePercent: 2.02,
+    });
+    vi.mocked(analysisApi.getTasks).mockResolvedValue({ total: 0, pending: 0, processing: 0, tasks: [] });
+    vi.mocked(analysisApi.analyzeAsync).mockResolvedValue({ taskId: 'task-1', status: 'pending' });
+    vi.mocked(analysisApi.getStatus).mockResolvedValue({ taskId: 'task-1', status: 'processing', progress: 50 });
+    vi.mocked(analysisApi.triggerMarketReview).mockResolvedValue({ status: 'accepted', message: '已提交', sendNotification: false, region: 'cn' });
+  });
+
+  it('renders cached watchlist data while live requests are still pending', async () => {
+    let resolveWatchlist: ((codes: string[]) => void) | undefined;
+    let resolveReports: ((result: { total: number; items: [] }) => void) | undefined;
+    vi.mocked(systemConfigApi.getWatchlist).mockImplementation(() => new Promise((resolve) => {
+      resolveWatchlist = resolve;
+    }));
+    vi.mocked(historyApi.getStockBarList).mockImplementation(() => new Promise((resolve) => {
+      resolveReports = resolve;
+    }));
+    window.localStorage.setItem('dsa.mobile-watchlist.snapshot.v1', JSON.stringify({
+      savedAt: Date.now(),
+      codes: ['002648'],
+      stocks: [{
+        id: 7,
+        stockCode: '002648',
+        stockName: '卫星化学',
+        operationAdvice: '持有',
+        action: 'hold',
+        analysisCount: 1,
+      }],
+      watchlistItems: [{ stockCode: '002648', stockName: '卫星化学' }],
+      quotes: [['002648', {
+        stockCode: '002648',
+        stockName: '卫星化学',
+        currentPrice: 25.8,
+        changePercent: 2.14,
+      }]],
+    }));
+
+    renderPage(<MobileWatchlistPage />);
+
+    expect(screen.getByText('卫星化学')).toBeVisible();
+    expect(screen.getByText('25.80')).toBeVisible();
+    expect(screen.getByText('+2.14%')).toBeVisible();
+    expect(screen.queryByText('正在读取自选')).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveWatchlist?.(['002648']);
+      resolveReports?.({ total: 0, items: [] });
+    });
+  });
+
+  it('adds a valid A-share code from the watchlist page', async () => {
+    renderPage(<MobileWatchlistPage />);
+
+    fireEvent.change(screen.getByLabelText('股票代码'), { target: { value: '600519' } });
+    fireEvent.click(screen.getByRole('button', { name: '添加' }));
+
+    await waitFor(() => expect(systemConfigApi.addToWatchlist).toHaveBeenCalledWith('600519'));
+  });
+
+  it('shows real-time quote data with red-up coloring and no latest-report button', async () => {
+    vi.mocked(systemConfigApi.getWatchlist).mockResolvedValue(['002648']);
+    vi.mocked(systemConfigApi.getWatchlistItems).mockResolvedValue([
+      { stockCode: '002648', stockName: '卫星化学' },
+    ]);
+
+    renderPage(<MobileWatchlistPage />);
+
+    expect(await screen.findByText('卫星化学')).toBeInTheDocument();
+    expect(await screen.findByText('25.77')).toHaveClass('text-danger');
+    expect(screen.getByText('+2.02%')).toHaveClass('text-danger');
+    expect(screen.queryByRole('button', { name: /最新报告/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '分析 卫星化学' })).toHaveClass('h-11');
+  });
+
+  it('shows the latest advice and requires long-press confirmation before removal', async () => {
+    vi.mocked(systemConfigApi.getWatchlist).mockResolvedValue(['002648']);
+    vi.mocked(systemConfigApi.getWatchlistItems).mockResolvedValue([
+      { stockCode: '002648', stockName: '卫星化学' },
+    ]);
+    vi.mocked(historyApi.getStockBarList).mockResolvedValue({
+      total: 1,
+      items: [{
+        id: 7,
+        stockCode: '002648',
+        stockName: '卫星化学',
+        operationAdvice: '持有',
+        action: 'hold',
+        analysisCount: 1,
+      }],
+    });
+
+    renderPage(<MobileWatchlistPage />);
+
+    const quoteRow = await screen.findByRole('button', { name: '查看 卫星化学 报告' });
+    expect(screen.getByText('持有')).toHaveClass('text-cyan');
+    expect(screen.queryByRole('button', { name: '移除 卫星化学' })).not.toBeInTheDocument();
+
+    fireEvent.pointerDown(quoteRow, { pointerType: 'touch', clientX: 20, clientY: 20 });
+
+    expect(await screen.findByText('确认将 卫星化学（002648）从自选股中移除吗？', {}, { timeout: 1_000 })).toBeInTheDocument();
+    fireEvent.pointerUp(quoteRow, { pointerType: 'touch', clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByRole('button', { name: '移除' }));
+
+    await waitFor(() => expect(systemConfigApi.removeFromWatchlist).toHaveBeenCalledWith('002648'));
+  });
+
+  it('colors analysis advice by action', async () => {
+    vi.mocked(systemConfigApi.getWatchlist).mockResolvedValue(['600519', '300750', '002648', '000001']);
+    vi.mocked(historyApi.getStockBarList).mockResolvedValue({
+      total: 4,
+      items: [
+        { id: 1, stockCode: '600519', action: 'buy', actionLabel: '买入', analysisCount: 1 },
+        { id: 2, stockCode: '300750', action: 'hold', actionLabel: '持有', analysisCount: 1 },
+        { id: 3, stockCode: '002648', action: 'watch', actionLabel: '观望', analysisCount: 1 },
+        { id: 4, stockCode: '000001', action: 'sell', actionLabel: '卖出', analysisCount: 1 },
+      ],
+    });
+
+    renderPage(<MobileWatchlistPage />);
+
+    expect(await screen.findByText('买入')).toHaveClass('text-danger');
+    expect(screen.getByText('持有')).toHaveClass('text-cyan');
+    expect(screen.getByText('观望')).toHaveClass('text-warning');
+    expect(screen.getByText('卖出')).toHaveClass('text-success');
+  });
+
+  it('opens the latest report when the stock quote row is selected', async () => {
+    vi.mocked(systemConfigApi.getWatchlist).mockResolvedValue(['002648']);
+    vi.mocked(systemConfigApi.getWatchlistItems).mockResolvedValue([
+      { stockCode: '002648', stockName: '卫星化学' },
+    ]);
+    vi.mocked(historyApi.getStockBarList).mockResolvedValue({
+      total: 1,
+      items: [{ id: 7, stockCode: '002648', stockName: '卫星化学', analysisCount: 1 }],
+    });
+
+    renderPage(<><MobileWatchlistPage /><LocationProbe /></>);
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看 卫星化学 报告' }));
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/reports?stock=002648&id=7');
+  });
+
+  it('submits one stock analysis without notification', async () => {
+    renderPage(<MobileAnalysisPage />, '/analysis?code=600519');
+
+    const input = screen.getByLabelText('股票代码');
+    const submit = screen.getByRole('button', { name: '分析' });
+    expect(input.parentElement).toContainElement(submit);
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(analysisApi.analyzeAsync).toHaveBeenCalledWith(expect.objectContaining({
+      stockCode: '600519',
+      notify: false,
+      reportLanguage: 'zh',
+    })));
+  });
+
+  it('shows the submitted task failure instead of leaving a stale accepted notice', async () => {
+    vi.mocked(analysisApi.getStatus).mockResolvedValue({
+      taskId: 'task-1',
+      status: 'failed',
+      error: 'All LLM models failed. Last error: LLM returned empty response',
+    });
+    renderPage(<MobileAnalysisPage />, '/analysis?code=300037');
+
+    fireEvent.click(screen.getByRole('button', { name: '分析' }));
+
+    expect(await screen.findByText('300037 分析失败：AI 模型未返回有效内容，请稍后重新分析。')).toBeInTheDocument();
+    expect(screen.queryByText('300037 已提交，完成后会显示在下方报告中。')).not.toBeInTheDocument();
+  });
+
+  it('refreshes reports when the submitted task completes', async () => {
+    vi.mocked(analysisApi.getStatus).mockResolvedValue({
+      taskId: 'task-1',
+      status: 'completed',
+      progress: 100,
+    });
+    renderPage(<MobileAnalysisPage />, '/analysis?code=300037');
+
+    fireEvent.click(screen.getByRole('button', { name: '分析' }));
+
+    expect(await screen.findByText('300037 分析完成，新报告已生成。')).toBeInTheDocument();
+    await waitFor(() => expect(historyApi.getList).toHaveBeenCalledTimes(2));
+  });
+
+  it('starts a screening stock analysis from URL parameters', async () => {
+    renderPage(
+      <><MobileAnalysisPage /><LocationProbe /></>,
+      '/analysis?code=300189&name=%E7%A5%9E%E5%86%9C%E7%A7%8D%E4%B8%9A&auto=1&source=screening_hotspot&skill=hot_theme',
+    );
+
+    await waitFor(() => expect(analysisApi.analyzeAsync).toHaveBeenCalledWith(expect.objectContaining({
+      stockCode: '300189',
+      stockName: '神农种业',
+      selectionSource: 'screening_hotspot',
+      skills: ['hot_theme'],
+      notify: false,
+    })));
+    expect(screen.getByLabelText('股票代码')).toHaveValue('300189');
+    expect(screen.getByTestId('location')).not.toHaveTextContent('auto=1');
+  });
+
+  it('replaces completed tasks with report history on the analysis page', async () => {
+    vi.mocked(analysisApi.getTasks).mockResolvedValue({
+      total: 1,
+      pending: 0,
+      processing: 0,
+      tasks: [{
+        taskId: 'task-1',
+        stockCode: '002648',
+        stockName: '卫星化学',
+        status: 'completed',
+        progress: 100,
+        reportType: 'detailed',
+        createdAt: '2026-08-17T13:53:00Z',
+      }],
+    });
+    vi.mocked(historyApi.getList).mockResolvedValue({
+      total: 1,
+      page: 1,
+      limit: 50,
+      items: [{
+        id: 7,
+        queryId: 'query-7',
+        stockCode: '002648',
+        stockName: '卫星化学',
+        reportType: 'detailed',
+        analysisSummary: '趋势保持稳定，等待新的量能信号。',
+        operationAdvice: '持有',
+        action: 'hold',
+        actionLabel: '持有',
+        createdAt: '2026-08-17T13:53:00Z',
+      }],
+    });
+
+    renderPage(<><MobileAnalysisPage /><LocationProbe /></>, '/analysis');
+
+    expect(await screen.findByRole('heading', { name: '分析报告', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '分析进度' })).not.toBeInTheDocument();
+    expect(screen.getByText('趋势保持稳定，等待新的量能信号。')).toHaveClass('line-clamp-1');
+    expect(screen.getByText('持有')).toHaveClass('text-cyan');
+    fireEvent.click(screen.getByRole('button', { name: /卫星化学002648/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/reports?id=7');
+  });
+
+  it('removes reports from the mobile bottom navigation', () => {
+    renderPage(<MobileLiteShell><div /></MobileLiteShell>);
+
+    const navigation = screen.getByRole('navigation');
+    expect(within(navigation).getAllByRole('link')).toHaveLength(4);
+    expect(within(navigation).queryByRole('link', { name: '报告' })).not.toBeInTheDocument();
+  });
+
+  it('switches the report list to A-share market reviews', async () => {
+    renderPage(<MobileReportsPage />, '/reports');
+
+    fireEvent.click(screen.getByRole('tab', { name: '大盘复盘' }));
+
+    await waitFor(() => expect(historyApi.getList).toHaveBeenLastCalledWith(expect.objectContaining({
+      stockCode: 'MARKET',
+      reportType: 'market_review',
+    })));
+  });
+
+  it('returns from report detail to the watchlist', async () => {
+    vi.mocked(historyApi.getDetail).mockReturnValue(new Promise(() => undefined));
+
+    renderPage(<><MobileReportsPage /><LocationProbe /></>, '/reports?id=7');
+
+    fireEvent.click(await screen.findByRole('button', { name: '返回自选' }));
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/');
+    expect(screen.queryByRole('button', { name: '返回报告列表' })).not.toBeInTheDocument();
+  });
+
+});

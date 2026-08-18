@@ -55,6 +55,7 @@ interface HomeStockWorkspaceProps {
   onAnalyzeWatchlist: (mode: WatchlistAnalyzeMode) => Promise<void>;
   isBatchAnalyzing: boolean;
   batchStatus: BatchStatus | null;
+  showBatchActions?: boolean;
   todayItems: StockBarItem[];
   isLoadingTodayItems: boolean;
   todayLoadError: boolean;
@@ -251,6 +252,7 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
   onAnalyzeWatchlist,
   isBatchAnalyzing,
   batchStatus,
+  showBatchActions = true,
   todayItems,
   isLoadingTodayItems,
   todayLoadError,
@@ -409,7 +411,7 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
                 {t('watchlist.pendingToday')} {pendingWatchlistCount}
               </Badge>
             </div>
-            <div className="flex flex-wrap gap-2">
+            {showBatchActions ? <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
@@ -434,7 +436,7 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                 {t('watchlist.analyzePending')}
               </Button>
-            </div>
+            </div> : null}
             <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2" onSubmit={handleAddSubmit}>
               <Input
                 value={draftCode}
@@ -456,7 +458,7 @@ export const HomeStockWorkspace: React.FC<HomeStockWorkspaceProps> = ({
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </Button>
             </form>
-            {batchStatus ? (
+            {showBatchActions && batchStatus ? (
               <div className={`rounded-xl border px-3 py-2 text-xs ${statusClassName}`}>
                 {batchStatus.message}
               </div>

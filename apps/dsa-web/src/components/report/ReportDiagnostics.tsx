@@ -301,10 +301,10 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
   };
 
   return (
-    <Card variant="bordered" padding="none" className="home-panel-card text-left">
+    <Card variant="bordered" padding="none" className="report-diagnostics home-panel-card text-left">
       <details data-testid="run-diagnostics" className="group">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
+        <summary className="report-diagnostics-summary flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+          <div className="report-diagnostics-heading flex min-w-0 items-center gap-3">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-cyan/10 text-cyan">
               <Activity className="h-4 w-4" aria-hidden="true" />
             </span>
@@ -315,7 +315,7 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
               </span>
             </span>
           </div>
-          <span className="flex shrink-0 items-center gap-2">
+          <span className="report-diagnostics-status flex shrink-0 items-center gap-2">
             {isLoading ? (
               <span className="home-spinner h-3.5 w-3.5 animate-spin border-2" aria-hidden="true" />
             ) : null}
@@ -323,7 +323,7 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
               <StatusDot tone={statusStyle.tone} className="h-1.5 w-1.5" />
               {statusLabel}
             </Badge>
-            <span className="hidden home-accent-chip px-2 py-0.5 text-xs text-muted-text md:inline-flex">
+            <span className="report-diagnostics-scope hidden home-accent-chip px-2 py-0.5 text-xs text-muted-text md:inline-flex">
               {text.scope}
             </span>
             <ChevronDown className="h-4 w-4 text-muted-text transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -336,20 +336,20 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
               <p className="text-sm leading-6 text-foreground">
                 {visibleSummary.reason}
               </p>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-text">
+              <div className="report-diagnostics-identifiers flex flex-wrap items-center gap-2 text-xs text-muted-text">
                 {traceId ? (
-                  <span className="home-accent-chip px-2 py-0.5 font-mono">
-                    {text.trace}: {traceId}
+                  <span className="report-diagnostics-id home-accent-chip px-2 py-0.5 font-mono">
+                    <span>{text.trace}:</span> <span className="min-w-0 truncate">{traceId}</span>
                   </span>
                 ) : null}
                 {taskId ? (
-                  <span className="home-accent-chip px-2 py-0.5 font-mono">
-                    {text.task}: {taskId}
+                  <span className="report-diagnostics-id home-accent-chip px-2 py-0.5 font-mono">
+                    <span>{text.task}:</span> <span className="min-w-0 truncate">{taskId}</span>
                   </span>
                 ) : null}
                 {queryId ? (
-                  <span className="home-accent-chip px-2 py-0.5 font-mono">
-                    {text.query}: {queryId}
+                  <span className="report-diagnostics-id home-accent-chip px-2 py-0.5 font-mono">
+                    <span>{text.query}:</span> <span className="min-w-0 truncate">{queryId}</span>
                   </span>
                 ) : null}
                 {visibleSummary.triggerSource ? (
@@ -387,7 +387,7 @@ export const ReportDiagnostics: React.FC<ReportDiagnosticsProps> = ({
 
           <div>
             <span className="label-uppercase">{text.components}</span>
-            <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+            <div className="report-diagnostics-components mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
               {components.length > 0 ? components.map((component) => {
                 const componentStyle = COMPONENT_STATUS_STYLE[component.status] || COMPONENT_STATUS_STYLE.unknown;
                 const componentLabel = text.component[component.status] || component.status;

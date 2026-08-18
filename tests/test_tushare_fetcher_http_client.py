@@ -49,7 +49,7 @@ class TestTushareHttpClient(unittest.TestCase):
             df = client.daily(ts_code="600519.SH", start_date="20260320", end_date="20260325")
 
         post_mock.assert_called_once_with(
-            "http://api.tushare.pro",
+            "https://api.tushare.pro",
             json={
                 "api_name": "daily",
                 "token": "demo-token",
@@ -92,8 +92,16 @@ class TestResolveTushareHttpUrl(unittest.TestCase):
         with patch.dict("os.environ", {"TUSHARE_HTTP_URL": "   "}):
             self.assertIsNone(_resolve_tushare_http_url())
 
-    def test_valid_http_url_returned_stripped(self) -> None:
-        with patch.dict("os.environ", {"TUSHARE_HTTP_URL": "  http://gw.example.com/tushare  "}):
+    def test_http_url_requires_explicit_insecure_opt_in(self) -> None:
+        with patch.dict("os.environ", {"TUSHARE_HTTP_URL": "http://gw.example.com/tushare"}, clear=True):
+            with self.assertRaises(ValueError):
+                _resolve_tushare_http_url()
+
+    def test_insecure_http_url_returned_when_explicitly_allowed(self) -> None:
+        with patch.dict("os.environ", {
+            "TUSHARE_HTTP_URL": "  http://gw.example.com/tushare  ",
+            "TUSHARE_ALLOW_INSECURE_HTTP": "true",
+        }, clear=True):
             self.assertEqual(_resolve_tushare_http_url(), "http://gw.example.com/tushare")
 
     def test_https_url_returned(self) -> None:
@@ -114,11 +122,11 @@ class TestTushareFetcherCustomHttpUrl(unittest.TestCase):
         config = SimpleNamespace(tushare_token="demo-token")
 
         with patch("data_provider.tushare_fetcher.get_config", return_value=config), \
-                patch.dict("os.environ", {"TUSHARE_HTTP_URL": "http://gw.example.com/tushare"}):
+                patch.dict("os.environ", {"TUSHARE_HTTP_URL": "https://gw.example.com/tushare"}):
             fetcher = TushareFetcher()
 
         self.assertIsInstance(fetcher._api, _TushareHttpClient)
-        self.assertEqual(fetcher._api._api_url, "http://gw.example.com/tushare")
+        self.assertEqual(fetcher._api._api_url, "https://gw.example.com/tushare")
 
     def test_fetcher_falls_back_to_official_when_env_empty(self) -> None:
         config = SimpleNamespace(tushare_token="demo-token")
@@ -129,14 +137,14 @@ class TestTushareFetcherCustomHttpUrl(unittest.TestCase):
             fetcher = TushareFetcher()
 
         self.assertIsInstance(fetcher._api, _TushareHttpClient)
-        self.assertEqual(fetcher._api._api_url, "http://api.tushare.pro")
+        self.assertEqual(fetcher._api._api_url, "https://api.tushare.pro")
 
     def test_query_posts_to_custom_endpoint(self) -> None:
         """端到端确保自定义 url 真正驱动 requests.post 的目标地址。"""
         config = SimpleNamespace(tushare_token="demo-token")
 
         with patch("data_provider.tushare_fetcher.get_config", return_value=config), \
-                patch.dict("os.environ", {"TUSHARE_HTTP_URL": "http://gw.example.com/tushare"}):
+                patch.dict("os.environ", {"TUSHARE_HTTP_URL": "https://gw.example.com/tushare"}):
             fetcher = TushareFetcher()
 
         response = MagicMock(
@@ -156,7 +164,7 @@ class TestTushareFetcherCustomHttpUrl(unittest.TestCase):
             fetcher._api.daily(ts_code="600519.SH", start_date="20260320", end_date="20260325")
 
         post_mock.assert_called_once_with(
-            "http://gw.example.com/tushare",
+            "https://gw.example.com/tushare",
             json={
                 "api_name": "daily",
                 "token": "demo-token",

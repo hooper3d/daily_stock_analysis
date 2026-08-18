@@ -10,12 +10,18 @@ FROM node:20-slim AS web-builder
 WORKDIR /app/apps/dsa-web
 ARG DSA_WEB_VERSION=0.0.0
 ARG DSA_WEB_REVISION=unknown
+ARG DSA_WEB_PROFILE=full
 
 COPY apps/dsa-web/package.json apps/dsa-web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY apps/dsa-web/ ./
-RUN DSA_WEB_VERSION="${DSA_WEB_VERSION}" DSA_WEB_REVISION="${DSA_WEB_REVISION}" npm run build
+RUN case "${DSA_WEB_PROFILE}" in \
+      full) BUILD_COMMAND="build" ;; \
+      mobile-lite) BUILD_COMMAND="build:mobile-lite" ;; \
+      *) echo "Unsupported DSA_WEB_PROFILE=${DSA_WEB_PROFILE}" >&2; exit 2 ;; \
+    esac && \
+    DSA_WEB_VERSION="${DSA_WEB_VERSION}" DSA_WEB_REVISION="${DSA_WEB_REVISION}" npm run "${BUILD_COMMAND}"
 
 # Pin to bookworm: wkhtmltopdf was removed from Debian testing (2025)
 FROM python:3.11-slim-bookworm

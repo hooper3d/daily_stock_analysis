@@ -11,6 +11,7 @@ import type {
 } from '../../types/analysis';
 import { markdownToPlainText } from '../../utils/markdown';
 import { getReportText, normalizeReportLanguage } from '../../utils/reportLanguage';
+import { isMobileLiteMode } from '../../utils/runtimeProfile';
 import { Card } from '../common';
 import { Tooltip } from '../common/Tooltip';
 import { ReportMarkdownBody } from './ReportMarkdownBody';
@@ -492,11 +493,13 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <ShareImageButton
-              recordId={recordId}
-              reportTitle={displayTitle}
-              reportLanguage={reportLanguage}
-            />
+            {!isMobileLiteMode ? (
+              <ShareImageButton
+                recordId={recordId}
+                reportTitle={displayTitle}
+                reportLanguage={reportLanguage}
+              />
+            ) : null}
             {canOpenRunFlow ? (
               <Tooltip content={runFlowText['runFlow.open']}>
                 <span className="inline-flex">
@@ -511,7 +514,7 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
                 </span>
               </Tooltip>
             ) : null}
-            <Tooltip content={text.copyMarkdownSource}>
+            {!isMobileLiteMode ? <Tooltip content={text.copyMarkdownSource}>
               <span className="inline-flex">
                 <button
                   type="button"
@@ -529,8 +532,8 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
                   )}
                 </button>
               </span>
-            </Tooltip>
-            <Tooltip content={text.copyPlainText}>
+            </Tooltip> : null}
+            {!isMobileLiteMode ? <Tooltip content={text.copyPlainText}>
               <span className="inline-flex">
                 <button
                   type="button"
@@ -548,31 +551,42 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
                   )}
                 </button>
               </span>
-            </Tooltip>
+            </Tooltip> : null}
           </div>
         </div>
       </Card>
 
       {summary ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {insightCards.map(({ icon: Icon, label, value }) => (
-            <Card key={label} variant="bordered" padding="sm" className="home-panel-card text-left">
-              <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="label-uppercase">{label}</p>
-                  <p className="mt-2 line-clamp-4 text-sm leading-6 text-foreground">{value}</p>
-                </div>
+        isMobileLiteMode ? (
+          <div className="mobile-market-review-overview grid grid-cols-3 divide-x divide-border border-y border-border py-3 text-center">
+            {insightCards.slice(1).map(({ label, value }) => (
+              <div key={label} className="min-w-0 px-2">
+                <p className="truncate text-[11px] text-muted-text">{label}</p>
+                <p className="mt-1 line-clamp-2 text-sm font-medium text-foreground">{value}</p>
               </div>
-            </Card>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {insightCards.map(({ icon: Icon, label, value }) => (
+              <Card key={label} variant="bordered" padding="sm" className="home-panel-card text-left">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="label-uppercase">{label}</p>
+                    <p className="mt-2 line-clamp-4 text-sm leading-6 text-foreground">{value}</p>
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )
       ) : null}
 
       {structuredMarketData.length > 0 ? (
-        <Card variant="bordered" padding="md" className="home-panel-card text-left">
+        <Card variant="bordered" padding="md" className="mobile-market-review-structured home-panel-card text-left">
           <div className="mb-3 flex items-center gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <BarChart3 className="h-4 w-4" aria-hidden="true" />
@@ -725,7 +739,7 @@ export const MarketReviewReportView: React.FC<MarketReviewReportViewProps> = ({
           </div>
         </Card>
       ) : (
-        <div data-testid="market-review-report" className="space-y-4">
+        <div data-testid="market-review-report" className="mobile-market-review-sections space-y-4">
           {sections.map(({ id, title, content: sectionContent, icon: Icon }) => (
             <Card key={id} variant="bordered" padding="md" className="home-panel-card text-left">
               <div className="mb-3 flex items-center gap-2">
